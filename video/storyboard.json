@@ -1,0 +1,150 @@
+{
+  "voice": "en-US-AvaMultilingualNeural",
+  "rate": "-6%",
+  "inter_sentence_gap_ms": 360,
+  "ambient_pad": true,
+  "scenes": [
+    {
+      "id": 0,
+      "act": "Act 1",
+      "title": "Cold Open — Red-Team IPI Halted at Airlock",
+      "lead_ms": 300,
+      "tail_ms": 380,
+      "sentences": [
+        [
+          "A prompt injection inside an insurance denial just fired.",
+          "ClaimLens halts it at the airlock with zero bytes leaked."
+        ]
+      ]
+    },
+    {
+      "id": 1,
+      "act": "Act 2",
+      "title": "Reversible Client-Side PII Airlock & Case 1 EOB",
+      "lead_ms": 160,
+      "tail_ms": 260,
+      "sentences": [
+        [
+          "Names, SSNs, and policy IDs stay locked inside your tab.",
+          "Only tokens leave, flagging $12,330 in ER overcharges."
+        ]
+      ]
+    },
+    {
+      "id": 2,
+      "act": "Act 2",
+      "title": "Case 2 — US Oncology Urgent 72h Appeal",
+      "lead_ms": 160,
+      "tail_ms": 260,
+      "sentences": [
+        [
+          "Oncology flags $185,200 in annual targeted drug costs.",
+          "It highlights 72-hour ACA and 30-day HIPAA deadlines."
+        ]
+      ]
+    },
+    {
+      "id": 3,
+      "act": "Act 2",
+      "title": "Case 3 — China Short-Term Waiting Period Slider",
+      "lead_ms": 160,
+      "tail_ms": 260,
+      "sentences": [
+        [
+          "In China, sliding day 45 to 112 clears waiting rules.",
+          "It catches banned renewals and a 38,000 yuan shortfall."
+        ]
+      ]
+    },
+    {
+      "id": 4,
+      "act": "Act 3",
+      "title": "Helios Amber Cross-Origin Consent Checkpoint",
+      "lead_ms": 160,
+      "tail_ms": 260,
+      "sentences": [
+        [
+          "A Helios Amber consent card pauses cross-origin calls.",
+          "Inspect the exact zero-PII JSON payload before approval."
+        ]
+      ]
+    },
+    {
+      "id": 5,
+      "act": "Act 3",
+      "title": "Live Origin 2 — StatutoryRights Desk",
+      "lead_ms": 160,
+      "tail_ms": 260,
+      "sentences": [
+        [
+          "Approval calls StatutoryRights Desk on a second HTTPS origin.",
+          "This open bridge serves US and China laws, blocking raw PII."
+        ]
+      ]
+    },
+    {
+      "id": 6,
+      "act": "Act 3",
+      "title": "Live Peer Verification & 3-Layer Confirmation Dialog",
+      "lead_ms": 160,
+      "tail_ms": 260,
+      "sentences": [
+        [
+          "Live deadlines return across the dual-origin action bridge.",
+          "Sealing opens a version-locked review dialog with every field."
+        ]
+      ]
+    },
+    {
+      "id": 7,
+      "act": "Act 3",
+      "title": "SHA-256 Receipt, Local Rehydration & Tamper Test",
+      "lead_ms": 160,
+      "tail_ms": 280,
+      "sentences": [
+        [
+          "Confirming seals 4 SHA-256 hashes and rehydrates your letter.",
+          "Flipping a single byte fails cryptographic check instantly."
+        ]
+      ]
+    },
+    {
+      "id": 8,
+      "act": "Act 4",
+      "title": "Reusable 3-Line SDK & Web Component Badge",
+      "lead_ms": 160,
+      "tail_ms": 260,
+      "sentences": [
+        [
+          "Any agentic site adds our zero-dependency airlock in 3 lines.",
+          "Add one HTML tag for a live cryptographic telemetry badge."
+        ]
+      ]
+    },
+    {
+      "id": 9,
+      "act": "Act 4",
+      "title": "Official 28-Check Conformance & 60/60 Tests",
+      "lead_ms": 160,
+      "tail_ms": 260,
+      "sentences": [
+        [
+          "Both HTTPS origins pass all 28 official conformance checks.",
+          "All 60 automated tests pass with zero backend key relay."
+        ]
+      ]
+    },
+    {
+      "id": 10,
+      "act": "Act 4",
+      "title": "Closing Brand Frame & Live Dual-Origin URLs",
+      "lead_ms": 180,
+      "tail_ms": 950,
+      "sentences": [
+        [
+          "ClaimLens and StatutoryRights Desk: live now with zero keys."
+        ]
+      ]
+    }
+  ]
+}
