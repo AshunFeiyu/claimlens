@@ -1,0 +1,95 @@
+name: Live Dual-Origin Conformance & Uptime Monitor
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "sites/**"
+      - "packages/**"
+      - "scripts/verify-live-conformance.mjs"
+      - ".github/workflows/live-conformance.yml"
+  schedule:
+    # Daily live HTTPS conformance & uptime check through 2027-01-20
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  live-conformance:
+    name: Dual-Origin Conformance (Origin 1 + Origin 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout ClaimLens repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Clone unmodified cognizant-ai-labs/agentic-web (pinned commit)
+        run: |
+          mkdir -p vendor/agentic-web
+          git -C vendor/agentic-web init
+          git -C vendor/agentic-web remote add origin https://github.com/cognizant-ai-labs/agentic-web.git
+          git -C vendor/agentic-web fetch --depth 1 origin a54a1e499ad0f8166752795cb13210b87b4eb0e9
+          git -C vendor/agentic-web checkout --detach FETCH_HEAD
+          echo "Pinned upstream commit: $(git -C vendor/agentic-web rev-parse HEAD)"
+
+      - name: Verify compiled network artifacts (build_network.mjs --check)
+        run: npm run check:network
+
+      - name: Run full unit & agentified test suite (60 tests)
+        run: npm test
+
+      - name: Run live dual-origin conformance verification (HTTP headers + check_partner + check_site)
+        run: |
+          CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          if [ -z "$CHROME_BIN" ]; then
+            echo "Chrome binary not found on runner" >&2
+            exit 1
+          fi
+          echo "Using Chrome: $CHROME_BIN"
+          "$CHROME_BIN" --version
+          CHROME="$CHROME_BIN" node scripts/verify-live-conformance.mjs
+
+      - name: Print detailed 28-check conformance summaries
+        if: always()
+        run: |
+          node -e '
+          import { readFileSync, existsSync } from "node:fs";
+          for (const [label, file] of [
+            ["Origin 1 (ClaimLens)", "docs/conformance-live-origin1.json"],
+            ["Origin 2 (StatutoryRights Desk)", "docs/conformance-live-origin2.json"],
+          ]) {
+            if (!existsSync(file)) {
+              console.log(`${label}: missing ${file}`);
+              continue;
+            }
+            const r = JSON.parse(readFileSync(file, "utf8"));
+            const counts = { pass: 0, fail: 0, warn: 0, review: 0, info: 0 };
+            for (const c of r.checks || []) {
+              const s = String(c.status || "").toLowerCase();
+              if (s in counts) counts[s] += 1;
+            }
+            console.log(`\n=== ${label} (${r.url || ""}) ===`);
+            console.log(`Result: ${r.result} | page.ran=${r.page?.ran} | Criteria v${r.check_version} | total=${(r.checks || []).length}`);
+            console.log(`Counts: PASS=${counts.pass} FAIL=${counts.fail} WARN=${counts.warn} REVIEW=${counts.review} INFO=${counts.info}`);
+            for (const c of r.checks || []) {
+              const msg = c.findings?.[0]?.message ? ` — ${c.findings[0].message}` : "";
+              console.log(`  [${String(c.status).toUpperCase().padEnd(6)}] ${c.code.padEnd(4)} ${c.id}${msg}`);
+            }
+          }
+          '
+
+      - name: Upload live conformance JSON reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-conformance-reports
+          path: |
+            docs/conformance-live-origin1.json
+            docs/conformance-live-origin2.json
+          if-no-files-found: error

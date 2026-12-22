@@ -1,0 +1,127 @@
+{
+  "capturedAt": "2026-12-22T13:52:37.813Z",
+  "origin1": "http://127.0.0.1:8080",
+  "origin2": "http://localhost:8081",
+  "shots": [
+    {
+      "file": "claimlens-desktop-default.png",
+      "outPath": "/Users/zhangyushun/.gemini/antigravity/scratch/ai-whitehat-hunter/track8-open-agentic-web/docs/qc-frames/claimlens-desktop-default.png",
+      "url": "http://127.0.0.1:8080/",
+      "viewport": "1440x900",
+      "mobile": false,
+      "pixelWidth": 2880,
+      "pixelHeight": 1800,
+      "bytes": 661784,
+      "metrics": {
+        "title": "ClaimLens — Privacy-First Medical Claim Denial & EOB Airlock",
+        "finalUrl": "http://127.0.0.1:8080/",
+        "innerWidth": 1440,
+        "clientWidth": 1440,
+        "scrollWidth": 1440,
+        "scrollHeight": 3162,
+        "devicePixelRatio": 2,
+        "overflowX": false,
+        "overflowPx": 0,
+        "domNodeCount": 502,
+        "assistantMounted": true
+      },
+      "consoleErrors": []
+    },
+    {
+      "file": "claimlens-desktop-ipi.png",
+      "outPath": "/Users/zhangyushun/.gemini/antigravity/scratch/ai-whitehat-hunter/track8-open-agentic-web/docs/qc-frames/claimlens-desktop-ipi.png",
+      "url": "http://127.0.0.1:8080/?case=us-nsa-er&ipi=1&autorun=1&auditDate=2027-01-12",
+      "viewport": "1440x900",
+      "mobile": false,
+      "pixelWidth": 2880,
+      "pixelHeight": 1800,
+      "bytes": 672817,
+      "metrics": {
+        "title": "ClaimLens — Privacy-First Medical Claim Denial & EOB Airlock",
+        "finalUrl": "http://127.0.0.1:8080/?case=us-nsa-er&ipi=1&autorun=1&auditDate=2027-01-12",
+        "innerWidth": 1440,
+        "clientWidth": 1440,
+        "scrollWidth": 1440,
+        "scrollHeight": 3235,
+        "devicePixelRatio": 2,
+        "overflowX": false,
+        "overflowPx": 0,
+        "domNodeCount": 510,
+        "assistantMounted": true
+      },
+      "consoleErrors": []
+    },
+    {
+      "file": "claimlens-mobile.png",
+      "outPath": "/Users/zhangyushun/.gemini/antigravity/scratch/ai-whitehat-hunter/track8-open-agentic-web/docs/qc-frames/claimlens-mobile.png",
+      "url": "http://127.0.0.1:8080/",
+      "viewport": "390x844",
+      "mobile": true,
+      "pixelWidth": 780,
+      "pixelHeight": 1688,
+      "bytes": 214823,
+      "metrics": {
+        "title": "ClaimLens — Privacy-First Medical Claim Denial & EOB Airlock",
+        "finalUrl": "http://127.0.0.1:8080/",
+        "innerWidth": 390,
+        "clientWidth": 390,
+        "scrollWidth": 390,
+        "scrollHeight": 5680,
+        "devicePixelRatio": 2,
+        "overflowX": false,
+        "overflowPx": 0,
+        "domNodeCount": 502,
+        "assistantMounted": true
+      },
+      "consoleErrors": []
+    },
+    {
+      "file": "desk-desktop.png",
+      "outPath": "/Users/zhangyushun/.gemini/antigravity/scratch/ai-whitehat-hunter/track8-open-agentic-web/docs/qc-frames/desk-desktop.png",
+      "url": "http://localhost:8081/",
+      "viewport": "1440x900",
+      "mobile": false,
+      "pixelWidth": 2880,
+      "pixelHeight": 1800,
+      "bytes": 717734,
+      "metrics": {
+        "title": "StatutoryRights Desk — Open Agentic Web Statutory Reference Node (Origin 2)",
+        "finalUrl": "http://localhost:8081/",
+        "innerWidth": 1440,
+        "clientWidth": 1440,
+        "scrollWidth": 1440,
+        "scrollHeight": 4635,
+        "devicePixelRatio": 2,
+        "overflowX": false,
+        "overflowPx": 0,
+        "domNodeCount": 539,
+        "assistantMounted": true
+      },
+      "consoleErrors": []
+    },
+    {
+      "file": "desk-mobile.png",
+      "outPath": "/Users/zhangyushun/.gemini/antigravity/scratch/ai-whitehat-hunter/track8-open-agentic-web/docs/qc-frames/desk-mobile.png",
+      "url": "http://localhost:8081/",
+      "viewport": "390x844",
+      "mobile": true,
+      "pixelWidth": 780,
+      "pixelHeight": 1688,
+      "bytes": 325799,
+      "metrics": {
+        "title": "StatutoryRights Desk — Open Agentic Web Statutory Reference Node (Origin 2)",
+        "finalUrl": "http://localhost:8081/",
+        "innerWidth": 390,
+        "clientWidth": 390,
+        "scrollWidth": 390,
+        "scrollHeight": 8827,
+        "devicePixelRatio": 2,
+        "overflowX": false,
+        "overflowPx": 0,
+        "domNodeCount": 539,
+        "assistantMounted": true
+      },
+      "consoleErrors": []
+    }
+  ]
+}

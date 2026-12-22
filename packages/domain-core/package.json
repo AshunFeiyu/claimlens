@@ -1,0 +1,19 @@
+{
+  "name": "@claimlens/domain-core",
+  "version": "0.1.0",
+  "description": "Pure DOM-free deterministic insurance claim audit, statutory rights corpus, deadline engine, and appeal letter builder for ClaimLens and StatutoryRights Desk.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.js",
+    "./cases": "./src/cases.js",
+    "./policy-math": "./src/policy-math.js",
+    "./statutory-corpus": "./src/statutory-corpus.js",
+    "./deadline-engine": "./src/deadline-engine.js",
+    "./appeal-builder": "./src/appeal-builder.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "sideEffects": false
+}

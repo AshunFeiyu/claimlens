@@ -1,0 +1,13 @@
+# Upstream vendored spec & runtime reference (cloned cleanly in CI or local setup)
+vendor/
+
+# Ephemeral static site deployment staging
+.deploy-tmp/
+
+# Intermediate video synthesis / frame build outputs
+video/build/
+
+# Node & OS clutter
+node_modules/
+.DS_Store
+Thumbs.db

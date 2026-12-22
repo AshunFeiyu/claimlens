@@ -1,0 +1,22 @@
+{
+  "name": "claimlens-open-agentic-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "ClaimLens + StatutoryRights Desk — Privacy-first dual-origin Open Agentic Web application and @claimlens/pii-airlock SDK.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build:local": "node scripts/build-sites.mjs --env local",
+    "build:prod": "node scripts/build-sites.mjs --env prod",
+    "sync:sites": "node scripts/build-sites.mjs --env local --sync-only",
+    "check:network": "node vendor/agentic-web/skills/agentify-website/scripts/build_network.mjs sites/statutory-rights-desk/statutory_rights.hocon --manifest sites/statutory-rights-desk/agent-manifest.json --check && node vendor/agentic-web/skills/agentify-website/scripts/build_network.mjs sites/claimlens/claimlens.hocon --manifest sites/claimlens/agent-manifest.json --check",
+    "test:unit": "node --test \"tests/*.test.mjs\"",
+    "test": "node --test \"tests/*.test.mjs\" \"sites/claimlens/tests/*.test.mjs\" \"sites/statutory-rights-desk/tests/*.test.mjs\"",
+    "verify:local": "node scripts/verify-local-conformance.mjs",
+    "verify:live": "node scripts/verify-live-conformance.mjs",
+    "qc:visual": "node scripts/capture-visual-qc.mjs"
+  }
+}

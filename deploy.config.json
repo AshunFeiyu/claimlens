@@ -1,0 +1,12 @@
+{
+  "hostingOption": "github-org-root-pages",
+  "local": {
+    "origin1Url": "http://127.0.0.1:8080",
+    "origin2Url": "http://localhost:8081"
+  },
+  "prod": {
+    "origin1Url": "https://claimlens-web.github.io",
+    "origin2Url": "https://statutory-rights-desk.github.io"
+  },
+  "repoUrl": "https://github.com/AshunFeiyu/claimlens"
+}

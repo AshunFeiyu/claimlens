@@ -1,0 +1,37 @@
+{
+  "name": "@claimlens/pii-airlock",
+  "version": "0.1.0",
+  "description": "Zero-dependency browser + Node ESM bidirectional reversible PII airlock, bilingual IPI sanitizer, SHA-256 hash-chain receipt engine, BYOK fetch guard, and Shadow DOM status badge.",
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": [
+    "./src/badge.js"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./badge": {
+      "types": "./types/index.d.ts",
+      "import": "./src/badge.js"
+    }
+  },
+  "files": [
+    "src/",
+    "types/",
+    "README.md"
+  ],
+  "keywords": [
+    "agentic-web",
+    "pii-airlock",
+    "pii-redaction",
+    "prompt-injection",
+    "sha256-receipt",
+    "byok",
+    "web-component"
+  ]
+}
