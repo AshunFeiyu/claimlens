@@ -12,9 +12,9 @@
 | --- | --- | --- |
 | Origin 1 (`ClaimLens`) | https://claimlens-web.github.io/ | Instant 0-key sandbox (3 cases) + direct BYOK / Mozilla Otari · [Manifest](https://claimlens-web.github.io/agent-manifest.json) · [Network](https://claimlens-web.github.io/claimlens.network.json) |
 | Origin 2 (`StatutoryRights Desk`) | https://statutory-rights-desk.github.io/ | Independent stateless zero-PII statutory peer (`callerOrigins: ["*"]`) · [Manifest](https://statutory-rights-desk.github.io/agent-manifest.json) · [Network](https://statutory-rights-desk.github.io/statutory_rights.network.json) |
-| Demo Video (`< 2 min` Real Browser) | `[YOUTUBE_URL_PENDING_UPLOAD]` | Local 1080p master: [`sites/claimlens/assets/demo.mp4`](./sites/claimlens/assets/demo.mp4) + WebVTT [`sites/claimlens/assets/demo.vtt`](./sites/claimlens/assets/demo.vtt) |
+| Demo Video (`1:52`, Real Browser) | [YouTube Watch](https://www.youtube.com/watch?v=scdzAUecfZw) | Hosted mirror: [claimlens-web.github.io/demo.html](https://claimlens-web.github.io/demo.html) · 1080p master [`sites/claimlens/assets/demo.mp4`](./sites/claimlens/assets/demo.mp4) + WebVTT [`demo.vtt`](./sites/claimlens/assets/demo.vtt) |
 | Public Source Repository | https://github.com/AshunFeiyu/claimlens | MIT License + unmodified Apache-2.0 upstream `runtime/` ([`LICENSE`](./LICENSE)) |
-| Live Conformance CI Proof | [GitHub Actions Run #51095803349](https://github.com/AshunFeiyu/claimlens/actions/runs/51095803349) | Unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`: Origin 1 `27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`, Origin 2 `26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`, `20/20` headers, `3/3` `check_partner.mjs` |
+| Live Conformance CI Proof | [GitHub Actions Run #51099603545](https://github.com/AshunFeiyu/claimlens/actions/runs/51099603545) | Unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`: Origin 1 `27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`, Origin 2 `26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`, `20/20` headers, `3/3` `check_partner.mjs` |
 | Upstream Spec Baseline | `cognizant-ai-labs/agentic-web` @ `a54a1e499ad0f8166752795cb13210b87b4eb0e9` | Worldwide Agentic Web MVP Profile 0.3 · `Criteria.VERSION = "1.0.0"` · 28 checks |
 
 ### 1-Command Zero-Secret Verification
@@ -25,7 +25,7 @@ node vendor/agentic-web/conformance/check_site.mjs --scripted-only https://claim
 node vendor/agentic-web/conformance/check_site.mjs --scripted-only https://statutory-rights-desk.github.io/
 ```
 
-Verified live & local baseline (Node `>= 22`, zero external npm dependencies; public CI proof in [GitHub Actions Run #51095803349](https://github.com/AshunFeiyu/claimlens/actions/runs/51095803349)):
+Verified live & local baseline (Node `>= 22`, zero external npm dependencies; public CI proof in [GitHub Actions Run #51099603545](https://github.com/AshunFeiyu/claimlens/actions/runs/51099603545)):
 
 - Unit and agentified runtime suite (`npm test`): **60/60 PASS** (22 `@claimlens/pii-airlock`, 12 `@claimlens/domain-core`, 4 irreversible-safety, 13 Origin 1 agentified, 9 Origin 2 agentified).
 - Live Stage-1 conformance on Origin 1 (`https://claimlens-web.github.io/`, [`docs/conformance-live-origin1.json`](./docs/conformance-live-origin1.json)): **`Result: PASS`** (`27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO` — `S2 site.https` PASS, `P1/P3/P4/P5/P6` all PASS, sole `INFO` is `P2 --scripted-only`).
@@ -118,7 +118,7 @@ Direct deep-link examples for instant verification:
 - Implements the full **Worldwide Agentic Web MVP Profile 0.3** contract (`a54a1e499ad0f8166752795cb13210b87b4eb0e9`) across two independent static HTTPS origins, bundling 36 unmodified upstream `runtime/` files per site and zero `class` coded tools.
 - Separates top-level page actions (`availability: "local-only"` in `site-actions.js`) from DOM-free cross-origin bridge actions (`availability: "bridge"`, `callerOrigins: ["*"]` in `bridge/bridge-actions.js`), keeping all `effect: "read"` actions strictly DOM-pure while driving UI telemetry from `engine.trace` (`TraceBus`).
 - Enforces strict `sly_data` scoping (`allow.to_downstream.sly_data: false`, `from_downstream.sly_data: false`, explicit `to_upstream.sly_data` allowlist), direct browser BYOK / Mozilla Otari (`https://api.otari.ai/api/v1` + automatic EU routing), and `AirlockKeyRelayError` / `AirlockLeakError` fetch guards.
-- Proven live by [GitHub Actions Run #51095803349](https://github.com/AshunFeiyu/claimlens/actions/runs/51095803349): **60/60 passing tests** (`npm test`), `build_network.mjs --check` exit `0`, live HTTP headers `20/20 PASS`, live `check_partner.mjs` `3/3 PASS` (`0 errors, 0 warnings`), and live Stage-1 `check_site.mjs` `Result: PASS` on both origins (Origin 1 `27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`; Origin 2 `26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`).
+- Proven live by [GitHub Actions Run #51099603545](https://github.com/AshunFeiyu/claimlens/actions/runs/51099603545): **60/60 passing tests** (`npm test`), `build_network.mjs --check` exit `0`, live HTTP headers `20/20 PASS`, live `check_partner.mjs` `3/3 PASS` (`0 errors, 0 warnings`), and live Stage-1 `check_site.mjs` `Result: PASS` on both origins (Origin 1 `27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`; Origin 2 `26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`).
 
 ### 2. Design (25%)
 

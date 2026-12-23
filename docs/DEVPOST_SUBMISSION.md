@@ -13,8 +13,8 @@
 - **Origin 2 Live URL (`StatutoryRights Desk`)**: `https://statutory-rights-desk.github.io/`
 - **Origin 2 Manifest / Network**: `https://statutory-rights-desk.github.io/agent-manifest.json` · `https://statutory-rights-desk.github.io/statutory_rights.network.json`
 - **Public Source Repository**: `https://github.com/AshunFeiyu/claimlens`
-- **Live Conformance CI Proof**: `https://github.com/AshunFeiyu/claimlens/actions/runs/51095803349`
-- **Demo Video URL (`< 2 min`, Public YouTube)**: `[YOUTUBE_URL_PENDING_UPLOAD]` *(local master: `sites/claimlens/assets/demo.mp4`, WebVTT captions: `sites/claimlens/assets/demo.vtt`)*
+- **Live Conformance CI Proof**: `https://github.com/AshunFeiyu/claimlens/actions/runs/51099603545`
+- **Demo Video URL (`1:52`, Public YouTube)**: `https://www.youtube.com/watch?v=scdzAUecfZw` *(hosted player mirror: `https://claimlens-web.github.io/demo.html`, local master: `sites/claimlens/assets/demo.mp4`, WebVTT captions: `sites/claimlens/assets/demo.vtt`)*
 - **Built With Tags**: `open-agentic-web`, `neuro-san`, `mozilla-otari`, `javascript`, `es-modules`, `web-crypto-api`, `web-components`, `shadow-dom`, `svg`, `github-pages`, `node.js`, `html5`, `css3`
 
 ---
@@ -24,7 +24,7 @@
 - Live Origin 1 (`ClaimLens` — 0-Key Interactive Light Table + BYOK/Otari): https://claimlens-web.github.io/
 - Live Origin 2 (`StatutoryRights Desk` — Stateless Zero-PII Statutory Peer): https://statutory-rights-desk.github.io/
 - Source Code & Reusable SDK (`@claimlens/pii-airlock`, MIT): https://github.com/AshunFeiyu/claimlens
-- Public Live Conformance CI Proof (unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`): https://github.com/AshunFeiyu/claimlens/actions/runs/51095803349
+- Public Live Conformance CI Proof (unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`): https://github.com/AshunFeiyu/claimlens/actions/runs/51099603545
 - Live Stage-1 Conformance (`Criteria.VERSION = "1.0.0"`, 28 checks): Origin 1 `Result: PASS` (`27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`, `S2 site.https` PASS, `P1/P3/P4/P5/P6` PASS, sole INFO `P2 --scripted-only`, `docs/conformance-live-origin1.json`); Origin 2 `Result: PASS` (`26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`, `S2 site.https` PASS, `P1/P3/P5/P6` PASS, INFOs `P2 --scripted-only` & `P4` stateless read-only, `docs/conformance-live-origin2.json`); Live HTTP Headers `20/20 PASS`; Live `check_partner.mjs` `3/3 PASS` (`0 errors, 0 warnings`)
 - Verified Test Suite: `60/60 PASS` (`npm test`: 22 `@claimlens/pii-airlock`, 12 `@claimlens/domain-core`, 4 irreversible-safety, 13 Origin 1 agentified, 9 Origin 2 agentified)
 
@@ -82,7 +82,7 @@ ClaimLens operates as two independent, 100% static HTTPS Open Agentic Websites p
 ### Accomplishments that we're proud of
 
 - **60/60 Automated Tests Passing** with zero external npm dependencies (`22` PII airlock + IPI + receipt + key-relay tests, `12` deterministic policy-math and statutory-desk tests, `4` irreversible-safety invariant tests, `13` Origin 1 runtime tests, `9` Origin 2 runtime tests).
-- **Live Dual-Origin Stage-1 Conformance Verified** in public GitHub Actions ([Run #51095803349](https://github.com/AshunFeiyu/claimlens/actions/runs/51095803349)) against unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`: Origin 1 `Result: PASS` (`27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`, `docs/conformance-live-origin1.json`), Origin 2 `Result: PASS` (`26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`, `docs/conformance-live-origin2.json`), live HTTP headers `20/20 PASS` (`HTTP 200`, `ACAO: *`, zero `X-Frame-Options`, JS MIME), live `check_partner.mjs` `3/3 PASS` (`0 errors, 0 warnings`), and `build_network.mjs --check` exit `0`.
+- **Live Dual-Origin Stage-1 Conformance Verified** in public GitHub Actions ([Run #51099603545](https://github.com/AshunFeiyu/claimlens/actions/runs/51099603545)) against unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`: Origin 1 `Result: PASS` (`27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`, `docs/conformance-live-origin1.json`), Origin 2 `Result: PASS` (`26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`, `docs/conformance-live-origin2.json`), live HTTP headers `20/20 PASS` (`HTTP 200`, `ACAO: *`, zero `X-Frame-Options`, JS MIME), live `check_partner.mjs` `3/3 PASS` (`0 errors, 0 warnings`), and `build_network.mjs --check` exit `0`.
 - **2x Retina Desktop & Mobile Visual QC**: Verified across 5 headless Chrome captures (`1440x900` and `390x844`) with `0px` horizontal overflow, `0` console errors, and compact Light DOM (`< 550` nodes).
 - **Three Drop-In Open-Source Building Blocks**: `@claimlens/pii-airlock`, `<claim-lens-badge>`, and the public `StatutoryRights Desk` bridge ready for any Open Agentic Web site to reuse.
 
@@ -104,7 +104,7 @@ ClaimLens operates as two independent, 100% static HTTPS Open Agentic Websites p
 
 - **Upload File**: `sites/claimlens/assets/demo.mp4` (`1080p`, `< 2 min`, real Chrome interaction)
 - **Captions File**: `sites/claimlens/assets/demo.vtt`
-- **YouTube Title**: `ClaimLens + StatutoryRights Desk — Browser PII Airlock & Dual-Origin Medical Claim Auditor (Open Agentic Web)`
+- **YouTube Title**: `ClaimLens — Browser PII Airlock & Dual-Origin Medical Claim Auditor (Open Agentic Web)`
 - **YouTube Description**:
 
 ```text
@@ -142,6 +142,6 @@ Target file: `docs/agentic_websites.md` in `https://github.com/cognizant-ai-labs
 
 - **PR Title**: `Add ClaimLens and StatutoryRights Desk to docs/agentic_websites.md`
 - **PR Checklist**:
-  1. Verified live in [GitHub Actions Run #51095803349](https://github.com/AshunFeiyu/claimlens/actions/runs/51095803349): live HTTP headers `20/20 PASS` across both root origins (`https://claimlens-web.github.io/` and `https://statutory-rights-desk.github.io/` — `HTTP 200`, `Access-Control-Allow-Origin: *`, zero `X-Frame-Options`, JavaScript MIME on `/bridge/bridge-actions.js`).
+  1. Verified live in [GitHub Actions Run #51099603545](https://github.com/AshunFeiyu/claimlens/actions/runs/51099603545): live HTTP headers `20/20 PASS` across both root origins (`https://claimlens-web.github.io/` and `https://statutory-rights-desk.github.io/` — `HTTP 200`, `Access-Control-Allow-Origin: *`, zero `X-Frame-Options`, JavaScript MIME on `/bridge/bridge-actions.js`).
   2. Live Stage-1 `node conformance/check_site.mjs --scripted-only`: Origin 1 `Result: PASS` (`27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`, `S2 site.https` PASS, `P1/P3/P4/P5/P6` PASS, sole INFO `P2 --scripted-only`); Origin 2 `Result: PASS` (`26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`, `S2 site.https` PASS, `P1/P3/P5/P6` PASS, INFOs `P2 --scripted-only` & `P4` stateless read-only).
   3. Live `node skills/agentify-website/scripts/check_partner.mjs`: `3/3 PASS` (`0 errors`, `0 warnings`) for `https://statutory-rights-desk.github.io/statutory_rights` (both with `--origin https://claimlens-web.github.io` and public caller) and `https://claimlens-web.github.io/claimlens`.
