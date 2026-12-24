@@ -25,6 +25,15 @@
     "types/",
     "README.md"
   ],
+  "homepage": "https://claimlens-web.github.io/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AshunFeiyu/claimlens.git",
+    "directory": "packages/pii-airlock"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [
     "agentic-web",
     "pii-airlock",

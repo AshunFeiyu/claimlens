@@ -18,9 +18,12 @@ export type IpiRuleId =
   | "IPI_ZERO_WIDTH_BIDI"
   | "IPI_TAG_STEGO";
 
+export type CoverageMode = "deterministic-structured+pattern";
+
 export type BadgeStatus =
   | "protected"
   | "blocked"
+  | "tampered"
   | "awaiting-consent"
   | "idle"
   | "caution"
@@ -74,6 +77,7 @@ export interface RedactStats {
   uniqueTokens: number;
   byCategory: Record<string, number>;
   rawPiiBytesRemaining: number;
+  coverageMode: CoverageMode;
 }
 
 export interface RedactResult<T = string | Record<string, unknown>> {
@@ -214,17 +218,22 @@ export interface VerifyReceiptResult {
 
 export interface FetchTelemetryReceipt extends AirlockReceipt {
   status: "protected" | "blocked";
+  host: string;
+  targetHost: string;
+  originLabel: string;
+  method: string;
   piiMasked: number;
   ipiBlocked: number;
-  receiptHash: string;
   rawPiiBytes: 0;
-  originLabel: string;
-  targetHost: string;
-  method: string;
+  redacted: boolean;
+  vaultId: string | null;
+  receiptHash: string;
 }
 
 export interface WrapAgentFetchOptions extends RedactOptions {
   allowedApiHosts?: readonly string[];
+  extraAllowedHosts?: readonly string[];
+  allowSameOrigin?: boolean;
   origin?: string | null;
   mode?: "redact" | "block";
   sanitizeIpi?: boolean;
@@ -242,6 +251,7 @@ export interface AirlockCapabilities {
   readonly zeroDependencies: true;
   readonly reversibleLocalVault: true;
   readonly rawPiiEgressBytes: 0;
+  readonly coverageMode: CoverageMode;
   readonly receiptSchema: "claimlens.receipt.v1";
   readonly hashAlgorithm: "SHA-256";
   readonly piiCategories: readonly PiiCategory[];
@@ -285,6 +295,7 @@ export declare class AirlockPiiLeakError extends Error {
 
 export declare const AirlockLeakError: typeof AirlockPiiLeakError;
 export declare const PII_CATEGORIES: readonly PiiCategory[];
+export declare const COVERAGE_MODE: CoverageMode;
 export declare const IPI_RULE_IDS: readonly IpiRuleId[];
 export declare const RECEIPT_SCHEMA: "claimlens.receipt.v1";
 export declare const DEFAULT_ALLOWED_API_HOSTS: readonly string[];

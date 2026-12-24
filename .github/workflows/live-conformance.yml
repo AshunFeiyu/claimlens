@@ -41,10 +41,13 @@ jobs:
       - name: Verify compiled network artifacts (build_network.mjs --check)
         run: npm run check:network
 
-      - name: Run full unit & agentified test suite (60 tests)
+      - name: Run full unit & agentified test suite
         run: npm test
 
       - name: Run live dual-origin conformance verification (HTTP headers + check_partner + check_site)
+        env:
+          CONFORMANCE_OTARI_API_KEY: ${{ secrets.CONFORMANCE_OTARI_API_KEY }}
+          CONFORMANCE_GEMINI_API_KEY: ${{ secrets.CONFORMANCE_GEMINI_API_KEY }}
         run: |
           CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
           if [ -z "$CHROME_BIN" ]; then
@@ -53,7 +56,18 @@ jobs:
           fi
           echo "Using Chrome: $CHROME_BIN"
           "$CHROME_BIN" --version
-          CHROME="$CHROME_BIN" node scripts/verify-live-conformance.mjs
+          LIVE_FLAG=""
+          if [ -n "${CONFORMANCE_OTARI_API_KEY:-}" ]; then
+            echo "CONFORMANCE_OTARI_API_KEY is configured -> running live P2 page.model check (--live-model)"
+            LIVE_FLAG="--live-model"
+          else
+            if [ -n "${CONFORMANCE_GEMINI_API_KEY:-}" ]; then
+              echo "CONFORMANCE_GEMINI_API_KEY is set, but manifest.llm_router.base_url targets https://api.otari.ai/api/v1 (KeyVault.planPath requires CONFORMANCE_OTARI_API_KEY for P2) -> falling back to --scripted-only"
+            else
+              echo "CONFORMANCE_OTARI_API_KEY is not configured -> falling back to --scripted-only"
+            fi
+          fi
+          CHROME="$CHROME_BIN" node scripts/verify-live-conformance.mjs $LIVE_FLAG
 
       - name: Print detailed 28-check conformance summaries
         if: always()
@@ -75,7 +89,7 @@ jobs:
               if (s in counts) counts[s] += 1;
             }
             console.log(`\n=== ${label} (${r.url || ""}) ===`);
-            console.log(`Result: ${r.result} | page.ran=${r.page?.ran} | Criteria v${r.check_version} | total=${(r.checks || []).length}`);
+            console.log(`Result: ${r.result} | page.ran=${r.page?.ran} | realModel=${r.page?.real_request?.made === true} | Criteria v${r.check_version} | total=${(r.checks || []).length}`);
             console.log(`Counts: PASS=${counts.pass} FAIL=${counts.fail} WARN=${counts.warn} REVIEW=${counts.review} INFO=${counts.info}`);
             for (const c of r.checks || []) {
               const msg = c.findings?.[0]?.message ? ` — ${c.findings[0].message}` : "";

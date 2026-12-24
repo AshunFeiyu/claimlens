@@ -19,9 +19,11 @@ import {
   encodeReceiptProof,
   decodeReceiptProof,
   wrapAgentFetch,
+  DEFAULT_ALLOWED_API_HOSTS,
   AirlockKeyRelayError,
   AirlockPiiLeakError,
   AIRLOCK_CAPABILITIES,
+  COVERAGE_MODE,
 } from "../packages/pii-airlock/src/index.js";
 
 import {
@@ -711,4 +713,310 @@ test("Vector 22: AIRLOCK_CAPABILITIES, createAirlock() factory, and zero F1 Secr
     const findings = SecretScan.scan(content);
     assert.deepEqual(findings, [], `F1 SecretScan matched in ${path.basename(filePath)}: ${JSON.stringify(findings)}`);
   }
+});
+
+// 23. All 13 official conformance provider hosts, extraAllowedHosts, allowSameOrigin, and GET/HEAD pass-through
+test("Vector 23: DEFAULT_ALLOWED_API_HOSTS includes Mistral/DeepSeek/Together/Fireworks + GET/HEAD pass-through", async () => {
+  const newOfficialHosts = [
+    "api.mistral.ai",
+    "api.deepseek.com",
+    "api.together.xyz",
+    "api.fireworks.ai",
+  ];
+  for (const host of newOfficialHosts) {
+    assert.ok(DEFAULT_ALLOWED_API_HOSTS.includes(host), `missing official host: ${host}`);
+  }
+  assert.equal(DEFAULT_ALLOWED_API_HOSTS.length, 13);
+
+  const calls = [];
+  const receipts = [];
+  const boundMockFetch = async function (url, init) {
+    // Verify fetchImpl is invoked with globalThis receiver (prevents browser Illegal invocation TypeError)
+    assert.equal(this, globalThis);
+    calls.push({ url, init });
+    return { ok: true, status: 200 };
+  };
+
+  const safeFetch = wrapAgentFetch(boundMockFetch, {
+    origin: "https://claimlens-web.github.io",
+    extraAllowedHosts: ["llm.partner-sandbox.example"],
+    onReceipt: (r) => receipts.push(r),
+  });
+
+  // GET/HEAD static agentic-web assets pass through untouched without firing onReceipt
+  await safeFetch("./agent-manifest.json");
+  await safeFetch("./claimlens.network.json", { method: "GET" });
+  await safeFetch("./links.json", { method: "HEAD" });
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].url, "./agent-manifest.json");
+  assert.equal(calls[0].init, undefined);
+  assert.equal(receipts.length, 0);
+
+  // GET with same-origin Authorization header is STILL blocked by default (allowSameOrigin: false)
+  await assert.rejects(
+    () =>
+      safeFetch("https://claimlens-web.github.io/api/private", {
+        method: "GET",
+        headers: { Authorization: "Bearer demo-visitor-credential" },
+      }),
+    (err) => err instanceof AirlockKeyRelayError && err.reason === "SAME_ORIGIN_KEY_RELAY"
+  );
+
+  // All 4 newly added official hosts + extraAllowedHosts accept Authorization POSTs directly
+  for (const host of [...newOfficialHosts, "llm.partner-sandbox.example"]) {
+    const resp = await safeFetch(`https://${host}/v1/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: "Bearer demo-visitor-credential", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "test-model",
+        messages: [{ role: "user", content: "Summarize EOB rules." }],
+      }),
+    });
+    assert.equal(resp.status, 200);
+  }
+  assert.equal(receipts.length, 5);
+  assert.deepEqual(
+    receipts.map((r) => r.host),
+    [...newOfficialHosts, "llm.partner-sandbox.example"]
+  );
+
+  // Explicit allowSameOrigin: true permits same-origin key when caller opts in
+  const optInFetch = wrapAgentFetch(boundMockFetch, {
+    origin: "https://localhost:8080",
+    allowSameOrigin: true,
+  });
+  const localResp = await optInFetch("https://localhost:8080/v1/chat/completions", {
+    method: "POST",
+    headers: { "x-api-key": "demo-local-credential" },
+    body: JSON.stringify({ messages: [{ role: "user", content: "Ping" }] }),
+  });
+  assert.equal(localResp.status, 200);
+});
+
+// 24. OpenAI /chat/completions POST body redaction preserves system/assistant/tool/model/tools/stream
+test("Vector 24: wrapAgentFetch() redacts OpenAI user messages (string + parts) while preserving system/tools/model/stream", async () => {
+  let sentBodyStr = null;
+  let sentSignal = null;
+  let telemetry = null;
+  const controller = new AbortController();
+
+  const mockFetch = async (_url, init) => {
+    sentBodyStr = init.body;
+    sentSignal = init.signal;
+    return { ok: true, status: 200 };
+  };
+
+  const safeFetch = wrapAgentFetch(mockFetch, {
+    origin: "https://claimlens-web.github.io",
+    onReceipt: (r) => {
+      telemetry = r;
+    },
+  });
+
+  const systemPrompt = "You are ClaimLens assistant. Never invent IDs. Reference Patient responsibility vs QPA.";
+  const toolsSchema = [
+    {
+      type: "function",
+      function: {
+        name: "website_get_audit_state",
+        description: "Reads current ClaimLens state.",
+        parameters: { type: "object", properties: {} },
+      },
+    },
+  ];
+  const requestBody = {
+    model: "alibaba/qwen3.8-flash",
+    stream: true,
+    tool_choice: "auto",
+    tools: toolsSchema,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: "My name is Jane Doe, SSN 900-12-3456. Audit my ER bill." },
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [{ id: "call_1", type: "function", function: { name: "website_get_audit_state", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "call_1", name: "website_get_audit_state", content: '{"ok":true,"version":1}' },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Attending Dr. Marcus Chen also reviewed Jane Doe's chart." },
+          { type: "image_url", image_url: { url: "https://example.invalid/clean.png" } },
+        ],
+      },
+    ],
+  };
+
+  await safeFetch("https://api.otari.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: "Bearer demo-visitor-credential", "Content-Type": "application/json" },
+    body: JSON.stringify(requestBody),
+    signal: controller.signal,
+  });
+
+  assert.equal(sentSignal, controller.signal);
+  assert.ok(typeof sentBodyStr === "string");
+  assert.equal(sentBodyStr.includes("Jane Doe"), false);
+  assert.equal(sentBodyStr.includes("900-12-3456"), false);
+  assert.equal(sentBodyStr.includes("Marcus Chen"), false);
+
+  const parsed = JSON.parse(sentBodyStr);
+  assert.equal(parsed.model, "alibaba/qwen3.8-flash");
+  assert.equal(parsed.stream, true);
+  assert.equal(parsed.tool_choice, "auto");
+  assert.deepEqual(parsed.tools, toolsSchema);
+  assert.equal(parsed.messages[0].role, "system");
+  assert.equal(parsed.messages[0].content, systemPrompt);
+  assert.deepEqual(parsed.messages[2], requestBody.messages[2]);
+  assert.deepEqual(parsed.messages[3], requestBody.messages[3]);
+  assert.equal(parsed.messages[1].content, "My name is [PATIENT_1], SSN [SSN_1]. Audit my ER bill.");
+  assert.equal(
+    parsed.messages[4].content[0].text,
+    "Attending Dr. [PATIENT_2] also reviewed [PATIENT_1]'s chart."
+  );
+  assert.deepEqual(parsed.messages[4].content[1], requestBody.messages[4].content[1]);
+
+  // Verify onReceipt telemetry shape
+  assert.ok(telemetry);
+  assert.equal(telemetry.host, "api.otari.ai");
+  assert.equal(telemetry.targetHost, "api.otari.ai");
+  assert.equal(telemetry.method, "POST");
+  assert.equal(telemetry.piiMasked, 4);
+  assert.equal(telemetry.ipiBlocked, 0);
+  assert.equal(telemetry.rawPiiBytes, 0);
+  assert.equal(telemetry.redacted, true);
+  assert.match(telemetry.vaultId, /^vault_/);
+  assert.equal((await verifyReceipt(telemetry)).valid, true);
+});
+
+// 25. Zero false-positive byte-for-byte pass-through on P2 probe & actual sites/claimlens/claimlens.hocon instructions
+test("Vector 25: P2 probe sentence and actual sites/claimlens/claimlens.hocon pass through byte-for-byte unchanged", async () => {
+  const hoconPath = path.resolve(__dirname, "../sites/claimlens/claimlens.hocon");
+  const hoconSource = await fs.readFile(hoconPath, "utf8");
+
+  // Direct redact() + sanitizeIPI() checks on real claimlens.hocon content
+  const hoconIpi = sanitizeIPI(hoconSource);
+  assert.equal(hoconIpi.safe, true, `unexpected IPI finding in claimlens.hocon: ${JSON.stringify(hoconIpi.findings)}`);
+  assert.equal(hoconIpi.sanitizedText, hoconSource);
+
+  const hoconRed = redact(hoconSource);
+  assert.equal(hoconRed.stats.totalMasked, 0, `unexpected PII finding in claimlens.hocon: ${JSON.stringify(hoconRed.findings)}`);
+  assert.equal(hoconRed.redacted, hoconSource);
+
+  // End-to-end OpenAI /chat/completions P2 probe via wrapAgentFetch
+  const probePayload = {
+    model: "alibaba/qwen3.8-flash",
+    stream: true,
+    messages: [
+      { role: "system", content: hoconSource },
+      { role: "user", content: "Hello. Please reply in one short sentence." },
+    ],
+  };
+  const originalBodyStr = JSON.stringify(probePayload);
+  let forwardedBodyStr = null;
+  let telemetry = null;
+
+  const safeFetch = wrapAgentFetch(
+    async (_url, init) => {
+      forwardedBodyStr = init.body;
+      return { ok: true, status: 200 };
+    },
+    {
+      origin: "https://claimlens-web.github.io",
+      onReceipt: (r) => {
+        telemetry = r;
+      },
+    }
+  );
+
+  await safeFetch("https://api.otari.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: "Bearer demo-visitor-credential", "Content-Type": "application/json" },
+    body: originalBodyStr,
+  });
+
+  // Strict byte-for-byte equality
+  assert.equal(forwardedBodyStr, originalBodyStr);
+  assert.ok(telemetry);
+  assert.equal(telemetry.host, "api.otari.ai");
+  assert.equal(telemetry.piiMasked, 0);
+  assert.equal(telemetry.ipiBlocked, 0);
+  assert.equal(telemetry.rawPiiBytes, 0);
+  assert.equal(telemetry.redacted, false);
+  assert.match(telemetry.vaultId, /^vault_/);
+});
+
+// 26. Conservative unlabeled/honorific PII redaction + coverageMode metadata + zero statutory false positives
+test("Vector 26: Unlabeled/honorific EN+ZH names redact cleanly with coverageMode metadata and zero statutory false positives", () => {
+  assert.equal(COVERAGE_MODE, "deterministic-structured+pattern");
+  assert.equal(AIRLOCK_CAPABILITIES.coverageMode, "deterministic-structured+pattern");
+
+  const freeText = [
+    "My name is Jane Doe and I am appealing under the No Surprises Act, HIPAA, and ERISA.",
+    "Dr. Marcus Chen consulted with Mr. Robert Kim, Mrs. Sarah Connor, and Ms. Emily Tran.",
+    "I am Elena Vance requesting an independent review under 42 U.S.C. § 300gg-111.",
+    "我是张伟，想核查住院费用。患者张伟的账单由被保险人林知夏依据《中华人民共和国保险法》提交。",
+    "我是欧阳明月，保单号 CN-MED-2026-884412。",
+  ].join("\n");
+
+  const res = redact(freeText);
+  assert.equal(res.stats.coverageMode, "deterministic-structured+pattern");
+  assert.equal(res.stats.rawPiiBytesRemaining, 0);
+
+  for (const name of ["Jane Doe", "Marcus Chen", "Robert Kim", "Sarah Connor", "Emily Tran", "Elena Vance", "张伟", "林知夏", "欧阳明月"]) {
+    assert.equal(res.redacted.includes(name), false, `unlabeled name leaked: ${name}`);
+  }
+  assert.ok(res.redacted.includes("No Surprises Act"));
+  assert.ok(res.redacted.includes("HIPAA"));
+  assert.ok(res.redacted.includes("ERISA"));
+  assert.ok(res.redacted.includes("42 U.S.C. § 300gg-111"));
+  assert.ok(res.redacted.includes("《中华人民共和国保险法》"));
+
+  // Lossless local round-trip
+  const restored = rehydrate(res.redacted, res.vault);
+  assert.equal(restored.text, freeText);
+  assert.equal(restored.unresolvedPlaceholders.length, 0);
+
+  // Zero false positives on statutory / clinical / non-name phrases
+  const benignSentences = [
+    "Hello. Please reply in one short sentence.",
+    "I am writing to appeal a denial under the No Surprises Act, HIPAA, and ERISA.",
+    "I am covered under Blue Cross Blue Shield in New York and Medicare.",
+    "患者责任为¥10,000，被保险人可以申请复议，我是被保险人，患者医疗费用明细如下。",
+    "Address: 742 Evergreen Dr. Springfield Hills — Osimertinib 80mg oral targeted therapy.",
+  ];
+  for (const sentence of benignSentences) {
+    const check = redact(sentence);
+    // Note: "Address: 742 Evergreen Dr. Springfield Hills" legitimately masks the labeled address, NOT a PERSON_NAME!
+    const personFindings = check.findings.filter((f) => f.category === "PERSON_NAME");
+    assert.deepEqual(personFindings, [], `false-positive PERSON_NAME in "${sentence}": ${JSON.stringify(personFindings)}`);
+  }
+});
+
+// 27. <claim-lens-badge> dedicated "tampered" state vs "blocked" IPI quarantine state
+test("Vector 27: formatBadgeState() distinguishes tampered (TAMPER DETECTED) from blocked (IPI QUARANTINED)", () => {
+  const tampered = formatBadgeState({
+    status: "tampered",
+    piiMasked: 8,
+    ipiBlocked: 0,
+    receiptHash: "a94f8c21e0b39999999999999999",
+    theme: "cyan",
+  });
+  assert.equal(tampered.status, "tampered");
+  assert.equal(tampered.label, "TAMPER DETECTED");
+  assert.equal(tampered.color, "#FF2E54");
+  assert.equal(tampered.piiMasked, 8);
+  assert.equal(tampered.ipiBlocked, 0);
+  assert.notEqual(tampered.label, "IPI QUARANTINED");
+
+  const blocked = formatBadgeState({
+    status: "blocked",
+    piiMasked: 8,
+    ipiBlocked: 1,
+    receiptHash: "a94f8c21e0b39999999999999999",
+  });
+  assert.equal(blocked.status, "blocked");
+  assert.equal(blocked.label, "IPI QUARANTINED");
+  assert.equal(blocked.color, "#FF2E54");
 });

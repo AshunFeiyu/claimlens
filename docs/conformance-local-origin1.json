@@ -1,7 +1,7 @@
 {
   "url": "http://127.0.0.1:8080/",
   "check_version": "1.0.0",
-  "checked_at": "2026-12-22T13:52:06.668Z",
+  "checked_at": "2026-12-24T08:20:47.348Z",
   "result": "PASS",
   "retry": false,
   "summary": "Result: PASS. The files and the page meet the Stage 1 criteria. The check skipped the real model request (--scripted-only), so it didn't confirm that a real model accepts the page's requests.",
@@ -111,7 +111,7 @@
       "findings": [
         {
           "status": "pass",
-          "message": "allowed_peers lists 1 partner origin."
+          "message": "allowed_peers lists 2 partner origins."
         }
       ]
     },
@@ -246,7 +246,7 @@
       "findings": [
         {
           "status": "pass",
-          "message": "Every tool is found: 1 agent call, 0 coded tools, 0 toolbox tools, 1 partner network, 0 named links, 0 MCP servers, 9 site actions by name."
+          "message": "Every tool is found: 1 agent call, 0 coded tools, 0 toolbox tools, 2 partner networks, 0 named links, 0 MCP servers, 9 site actions by name."
         },
         {
           "status": "info",
@@ -265,7 +265,7 @@
       "findings": [
         {
           "status": "pass",
-          "message": "Partners: http://localhost:8081/statutory_rights."
+          "message": "Partners: http://localhost:8081/statutory_rights, https://montbaga.github.io/agent-customs/agent_customs."
         }
       ]
     },
@@ -427,7 +427,7 @@
       "findings": [
         {
           "status": "pass",
-          "message": "The page asked before it contacted statutory_rights. The check said no, and the page sent it nothing."
+          "message": "The page asked before it contacted agent_customs_agent_customs. The check said no, and the page sent it nothing."
         }
       ]
     },
@@ -486,7 +486,7 @@
       {
         "try": 1,
         "outcome": "finished",
-        "ms": 5562
+        "ms": 5484
       }
     ],
     "real_request": {

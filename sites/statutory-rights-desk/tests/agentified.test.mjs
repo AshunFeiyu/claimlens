@@ -41,7 +41,6 @@ const ALLOWED_SCHEMA_KEYWORDS = new Set([
   "format",
   "title",
   "description",
-  "default",
 ]);
 
 // Mirror of upstream vendor/agentic-web/conformance/secret_scan.mjs (F1 files.secrets)
@@ -477,6 +476,25 @@ class StatutoryRightsSiteTest {
     assert.equal(cnDlRes.result.ok, true);
     assert.equal(cnDlRes.result.primaryDeadline.status, "OVERDUE");
     assert.equal(cnDlRes.result.primaryDeadline.overdueDays, 6);
+
+    // Omitting urgent defaults cleanly to false in JS without needing schema "default"
+    const omittedUrgentRes = await dispatchToolCall(
+      ctx,
+      deadlineTool,
+      {
+        jurisdiction: "US-FED",
+        claimType: "er-surprise-eob",
+        determinationDate: "2026-12-08",
+        auditDate: "2026-12-22",
+      },
+      null,
+      [],
+    );
+    assert.equal(omittedUrgentRes.status, "succeeded");
+    assert.equal(omittedUrgentRes.result.ok, true);
+    assert.equal(omittedUrgentRes.result.urgent, false);
+    assert.equal(omittedUrgentRes.result.primaryDeadline.status, "ACTIVE");
+    assert.equal(omittedUrgentRes.result.primaryDeadline.remainingDays, 166);
 
     // Jurisdiction / claimType mismatch returns refusal cleanly (no throw)
     const mismatchRes = await dispatchToolCall(

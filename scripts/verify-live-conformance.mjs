@@ -7,8 +7,10 @@
  * 2. Audits HTTP 200, CORS Access-Control-Allow-Origin: *, absence of X-Frame-Options
  *    and restrictive CSP frame-ancestors on /bridge/*, and JS Content-Type on
  *    /bridge/bridge-actions.js across both origins.
- * 3. Runs check_partner.mjs (3 directions) + check_site.mjs (both origins; defaults to
- *    --scripted-only, supports --live-model when CONFORMANCE_*_API_KEY is set).
+ * 3. Runs check_partner.mjs (3 directions, strictly validating our own Origin 1 &
+ *    Origin 2 partner endpoints; external 3rd-party peers are never hard-gated) +
+ *    check_site.mjs (both origins; defaults to --scripted-only, supports --live-model
+ *    when CONFORMANCE_OTARI_API_KEY or another CONFORMANCE_*_API_KEY is set).
  * 4. Saves JSON reports to docs/conformance-live-origin1.json and
  *    docs/conformance-live-origin2.json.
  *
@@ -57,6 +59,10 @@ const KNOWN_CHROME_PATHS = [
   "/usr/bin/chromium",
 ];
 
+// Exact env var table matching vendor/agentic-web/conformance/key_vault.mjs (KeyVault.PROVIDERS).
+// Note: when manifest.llm_router.base_url targets https://api.otari.ai/api/v1, KeyVault.planPath()
+// and neededKey() select provider "otari" first, so live P2 page.model execution specifically
+// requires CONFORMANCE_OTARI_API_KEY (other provider keys alone leave P2 skipped as no-key-set).
 const LIVE_KEY_ENV_VARS = [
   "CONFORMANCE_OTARI_API_KEY",
   "CONFORMANCE_OTARI_EU_API_KEY",
@@ -64,8 +70,13 @@ const LIVE_KEY_ENV_VARS = [
   "CONFORMANCE_OPENROUTER_API_KEY",
   "CONFORMANCE_GEMINI_API_KEY",
   "CONFORMANCE_ANTHROPIC_API_KEY",
-  "CONFORMANCE_HUGGINGFACE_API_KEY",
+  "CONFORMANCE_HF_API_KEY",
   "CONFORMANCE_GROQ_API_KEY",
+  "CONFORMANCE_MISTRAL_API_KEY",
+  "CONFORMANCE_DEEPSEEK_API_KEY",
+  "CONFORMANCE_XAI_API_KEY",
+  "CONFORMANCE_TOGETHER_API_KEY",
+  "CONFORMANCE_FIREWORKS_API_KEY",
 ];
 
 const USAGE = `Usage:
@@ -438,6 +449,12 @@ async function main() {
     `  Page Mode  : ${useScriptedOnly ? "--scripted-only (default)" : `LIVE MODEL (keys detected: ${availableKeyVars.join(", ")})`}`,
   );
 
+  if (options.liveModel && !availableKeyVars.includes("CONFORMANCE_OTARI_API_KEY")) {
+    console.warn(
+      "  [warn] --live-model set without CONFORMANCE_OTARI_API_KEY: both manifests declare base_url=https://api.otari.ai/api/v1, so KeyVault.planPath() requires CONFORMANCE_OTARI_API_KEY to execute P2 (otherwise P2 logs INFO no-key-set).",
+    );
+  }
+
   const allFailures = [];
 
   // 1. HTTP Header Checks
@@ -455,7 +472,8 @@ async function main() {
   );
   allFailures.push(...headerFailures1, ...headerFailures2);
 
-  // 2. Partner Bridge Checks
+  // 2. Partner Bridge Checks (strictly validates our own Origin 1 & Origin 2 endpoints;
+  // external 3rd-party peers such as Agent Customs are intentionally excluded from CI gating)
   const partnerSteps = [
     {
       label: `check_partner Origin 2 from Origin 1 (${origin2}/statutory_rights --origin ${origin1})`,

@@ -30,15 +30,31 @@ import {
   DISCLAIMER,
   buildAppealLetter,
   evaluateClaimCase,
+  evaluateCustomClaim,
+  extractCustomClaimFields,
   getDefaultAuditDate,
   getSyntheticCase,
   hasSyntheticCase,
   isValidIsoDate,
   listCaseSummaries,
+  parseAmountToCents,
 } from "../lib/domain-core/index.js";
 
 const DEFAULT_STATUTORY_DESK_ORIGIN = "http://localhost:8081";
+const PROD_STATUTORY_DESK_ORIGIN = "https://statutory-rights-desk.github.io";
+
+function resolveInitialStatutoryDeskOrigin() {
+  if (typeof window !== "undefined" && window.location) {
+    const host = String(window.location.hostname || "").toLowerCase();
+    if (host && host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && host !== "[::1]") {
+      return PROD_STATUTORY_DESK_ORIGIN;
+    }
+  }
+  return DEFAULT_STATUTORY_DESK_ORIGIN;
+}
 const POLICY_VERSION = "1.0.0";
+const CUSTOM_CASE_ID = "custom-document";
+const RECEIPT_CASE_IDS = Object.freeze([...CASE_IDS, CUSTOM_CASE_ID]);
 
 const UNSUPPORTED_CAPABILITIES = Object.freeze([
   "Formal legal representation or binding legal advice",
@@ -172,15 +188,18 @@ export class ClaimLensState {
     this._listeners = new Set();
     this._privateLetters = new Map(); // receiptHash -> rehydrated letter (tab-memory ONLY)
     this._auditDateOverride = null;
-    this._statutoryDeskOrigin = DEFAULT_STATUTORY_DESK_ORIGIN;
+    this._statutoryDeskOrigin = resolveInitialStatutoryDeskOrigin();
     this._manifestLoaded = false;
 
     this.stateVersion = 1;
     this.caseId = "us-nsa-er";
+    this._lastSyntheticCaseId = "us-nsa-er";
     this.policyDay = 112;
     this.ipiAttackArmed = false;
     this.customDocumentActive = false;
     this.customDocumentText = "";
+    this.customOverrides = {};
+    this.customExtracted = null;
     this.caseData = null;
     this.rawDocumentText = "";
     this.ipiResult = null;
@@ -224,8 +243,13 @@ export class ClaimLensState {
 
   setStatutoryDeskOrigin(origin) {
     if (typeof origin === "string" && /^https?:\/\/[^/\s]+$/i.test(origin.trim())) {
-      this._statutoryDeskOrigin = origin.trim().replace(/\/+$/, "");
+      const next = origin.trim().replace(/\/+$/, "");
+      const changed = next !== this._statutoryDeskOrigin;
+      this._statutoryDeskOrigin = next;
       this._manifestLoaded = true;
+      if (changed) {
+        this._notify("peer-origin-updated", { origin: next });
+      }
     }
   }
 
@@ -294,30 +318,83 @@ export class ClaimLensState {
     return entry;
   }
 
+  getLastSyntheticCaseId() {
+    return this._lastSyntheticCaseId || "us-nsa-er";
+  }
+
   _recomputeCurrentCase({ bumpVersion = false, syncDom = false } = {}) {
     const auditDate = this.getEffectiveAuditDate();
-    const caseData = getSyntheticCase(this.caseId, {
-      auditDate,
-      armRedTeamIpi: this.ipiAttackArmed,
-      policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : undefined,
-    });
-    const rawText = this.customDocumentActive && this.customDocumentText.trim().length > 0
-      ? this.customDocumentText
-      : caseData.rawDocumentText;
-    const { ipiResult, vault, redactionResult } = computeAirlockBundle(rawText, caseData.knownEntities);
-    const evaluation = evaluateClaimCase(caseData, {
-      auditDate,
-      policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : undefined,
-    });
+    if (this.customDocumentActive && this.customDocumentText.trim().length > 0) {
+      this.caseId = CUSTOM_CASE_ID;
+      const rawText = this.customDocumentText;
+      const { ipiResult, vault, redactionResult } = computeAirlockBundle(rawText, undefined);
+      const extracted = extractCustomClaimFields(rawText, { auditDate });
+      const customPolicyDay =
+        this.customOverrides.policyDay !== undefined
+          ? this.customOverrides.policyDay
+          : extracted.policyDay !== null
+            ? extracted.policyDay
+            : undefined;
+      let evaluation = evaluateCustomClaim(rawText, {
+        overrides: this.customOverrides,
+        auditDate,
+        ...(customPolicyDay !== undefined ? { policyDay: customPolicyDay } : {}),
+      });
+      if (!evaluation.ok) {
+        evaluation = evaluateCustomClaim(rawText, { auditDate });
+      }
+      const isCn = evaluation.jurisdiction === "CN-NFRA";
+      const payerName = isCn
+        ? "保险公司理赔核查与消费者权益保护部"
+        : "Health Plan Appeals & Compliance Department";
+      const caseData = {
+        caseId: CUSTOM_CASE_ID,
+        shortTitle: `Custom Pasted EOB (${evaluation.jurisdiction} · ${evaluation.financialAudit.currency})`,
+        jurisdiction: evaluation.jurisdiction,
+        claimType: evaluation.claimType,
+        payerName,
+        waitingPeriodDays: evaluation.waitingPeriodAudit?.waitingPeriodDays ?? null,
+        rawDocumentText: rawText,
+        knownEntities: null,
+        ipiVector: null,
+      };
 
-    this.caseData = caseData;
-    this.rawDocumentText = rawText;
-    this.ipiResult = ipiResult;
-    this.vault = vault;
-    this.redactionResult = redactionResult;
-    this.evaluation = evaluation;
-    this.rawDocSha256 = null;
-    this.peerResult = null;
+      this.customExtracted = extracted;
+      this.caseData = caseData;
+      this.rawDocumentText = rawText;
+      this.ipiResult = ipiResult;
+      this.vault = vault;
+      this.redactionResult = redactionResult;
+      this.evaluation = evaluation;
+      this.rawDocSha256 = null;
+      this.peerResult = null;
+    } else {
+      if (!hasSyntheticCase(this.caseId)) {
+        this.caseId = this._lastSyntheticCaseId || "us-nsa-er";
+      }
+      this._lastSyntheticCaseId = this.caseId;
+      const caseData = getSyntheticCase(this.caseId, {
+        auditDate,
+        armRedTeamIpi: this.ipiAttackArmed,
+        policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : undefined,
+      });
+      const rawText = caseData.rawDocumentText;
+      const { ipiResult, vault, redactionResult } = computeAirlockBundle(rawText, caseData.knownEntities);
+      const evaluation = evaluateClaimCase(caseData, {
+        auditDate,
+        policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : undefined,
+      });
+
+      this.customExtracted = null;
+      this.caseData = caseData;
+      this.rawDocumentText = rawText;
+      this.ipiResult = ipiResult;
+      this.vault = vault;
+      this.redactionResult = redactionResult;
+      this.evaluation = evaluation;
+      this.rawDocSha256 = null;
+      this.peerResult = null;
+    }
 
     if (bumpVersion) {
       this.stateVersion += 1;
@@ -351,17 +428,22 @@ export class ClaimLensState {
     const liveEvaluation =
       this.evaluation && this.evaluation.auditDate === currentAuditDate
         ? this.evaluation
-        : evaluateClaimCase(
-            getSyntheticCase(this.caseId, {
+        : this.customDocumentActive && this.customDocumentText.trim().length > 0
+          ? evaluateCustomClaim(this.customDocumentText, {
+              overrides: this.customOverrides,
               auditDate: currentAuditDate,
-              armRedTeamIpi: this.ipiAttackArmed,
-              policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : undefined,
-            }),
-            {
-              auditDate: currentAuditDate,
-              policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : undefined,
-            },
-          );
+            })
+          : evaluateClaimCase(
+              getSyntheticCase(this.caseId, {
+                auditDate: currentAuditDate,
+                armRedTeamIpi: this.ipiAttackArmed,
+                policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : undefined,
+              }),
+              {
+                auditDate: currentAuditDate,
+                policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : undefined,
+              },
+            );
 
     return {
       ok: true,
@@ -372,7 +454,10 @@ export class ClaimLensState {
       jurisdiction: this.caseData.jurisdiction,
       claimType: this.caseData.claimType,
       customDocumentActive: this.customDocumentActive,
-      policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : null,
+      policyDay:
+        this.caseId === "cn-nfra-short-term"
+          ? this.policyDay
+          : (this.evaluation?.policyDay ?? null),
       waitingPeriodDays: this.caseData.waitingPeriodDays ?? null,
       ipiAttackArmed: this.ipiAttackArmed,
       auditDate: currentAuditDate,
@@ -426,6 +511,22 @@ export class ClaimLensState {
     }
 
     const targetCaseId = args.caseId !== undefined ? args.caseId : this.caseId;
+    if (targetCaseId === CUSTOM_CASE_ID) {
+      if (!this.customDocumentActive || !this.evaluation) {
+        return {
+          ok: false,
+          reason: "No custom pasted document is currently active. Paste a custom EOB on the page first.",
+          field: "caseId",
+        };
+      }
+      return compactAuditResult(
+        this.caseData,
+        this.evaluation,
+        this.ipiResult,
+        this.redactionResult,
+        this.stateVersion,
+      );
+    }
     if (!hasSyntheticCase(targetCaseId)) {
       return {
         ok: false,
@@ -547,9 +648,12 @@ export class ClaimLensState {
     }
 
     this.caseId = caseId;
+    this._lastSyntheticCaseId = caseId;
     this.ipiAttackArmed = Boolean(armRedTeamIpi);
     this.customDocumentActive = false;
     this.customDocumentText = "";
+    this.customOverrides = {};
+    this.customExtracted = null;
     if (caseId === "cn-nfra-short-term" && !Number.isInteger(this.policyDay)) {
       this.policyDay = 112;
     }
@@ -569,7 +673,10 @@ export class ClaimLensState {
       version: this.stateVersion,
       stateVersion: this.stateVersion,
       ipiAttackArmed: this.ipiAttackArmed,
-      policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : null,
+      policyDay:
+        this.caseId === "cn-nfra-short-term"
+          ? this.policyDay
+          : (this.evaluation?.policyDay ?? null),
       recipientLabel: this.caseData.payerName,
       appealTrack: this.evaluation.recommendedAppealTrack.trackId,
       filingDeadline: this.evaluation.recommendedAppealTrack.filingDeadline,
@@ -638,11 +745,19 @@ export class ClaimLensState {
    */
   setIpiAttackArmed(armed) {
     this.ipiAttackArmed = Boolean(armed);
+    if (this.customDocumentActive) {
+      this.customDocumentActive = false;
+      this.customDocumentText = "";
+      this.customOverrides = {};
+      this.customExtracted = null;
+      this.caseId = this.getLastSyntheticCaseId();
+    }
     this._recomputeCurrentCase({ bumpVersion: true, syncDom: true });
+    const ruleLabel = this.caseData?.ipiVector?.ruleId || "IPI_RULE";
     this.addTraceEntry(
       "IPI-FW",
       this.ipiAttackArmed
-        ? `Red-Team IPI armed (${this.caseData.ipiVector.ruleId}) -> ${this.ipiResult.blockedCount} threat(s) quarantined`
+        ? `Red-Team IPI armed (${ruleLabel}) -> ${this.ipiResult.blockedCount} threat(s) quarantined`
         : "Red-Team IPI payload disarmed (clean baseline)",
       this.ipiResult.blockedCount > 0 ? "BLOCKED" : "PASS",
     );
@@ -653,7 +768,7 @@ export class ClaimLensState {
   /**
    * UI-only custom pasted document audit (keeps raw text strictly in tab memory).
    */
-  applyCustomDocument(rawText) {
+  applyCustomDocument(rawText, overrides = {}) {
     if (typeof rawText !== "string" || rawText.trim().length < 10) {
       return {
         ok: false,
@@ -663,14 +778,110 @@ export class ClaimLensState {
     }
     this.customDocumentActive = true;
     this.customDocumentText = rawText;
+    this.customOverrides = isPlainObject(overrides) ? { ...overrides } : {};
+    this.caseId = CUSTOM_CASE_ID;
     this._recomputeCurrentCase({ bumpVersion: true, syncDom: true });
     this.addTraceEntry(
       "AIRLOCK",
-      `Custom document audited locally (${this.redactionResult.stats.totalMasked} PII masked, ${this.ipiResult.blockedCount} IPI blocked, 0 B raw PII out)`,
+      `Custom ${this.evaluation.jurisdiction} EOB audited locally (${this.evaluation.financialAudit.disputedAmountFormatted} flagged, ${this.redactionResult.stats.totalMasked} PII masked, ${this.ipiResult.blockedCount} IPI blocked, 0 B raw PII out)`,
       this.ipiResult.blockedCount > 0 ? "BLOCKED" : "PASS",
     );
     this._notify("custom-document-applied", { stateVersion: this.stateVersion });
-    return { ok: true, stateVersion: this.stateVersion };
+    return {
+      ok: true,
+      caseId: this.caseId,
+      stateVersion: this.stateVersion,
+      extractedFields: this.evaluation.extractedFields,
+      disputedAmountFormatted: this.evaluation.financialAudit.disputedAmountFormatted,
+    };
+  }
+
+  /**
+   * Live-updates numeric overrides for an active custom pasted document using exact integer cents.
+   */
+  updateCustomOverrides(partialOverrides = {}) {
+    if (!this.customDocumentActive || !this.customDocumentText.trim()) {
+      return {
+        ok: false,
+        reason: "Apply a custom EOB document before editing custom overrides.",
+        field: "customDocument",
+      };
+    }
+    if (!isPlainObject(partialOverrides)) {
+      return {
+        ok: false,
+        reason: "Invalid overrides: expected an object.",
+        field: "overrides",
+      };
+    }
+
+    const nextOverrides = { ...this.customOverrides };
+    const amountFields = [
+      ["grossBilled", "grossBilledCents"],
+      ["payerAssessedOrOffer", "payerAssessedOrOfferCents"],
+      ["allowedOrSocial", "allowedOrSocialCents"],
+      ["deductible", "deductibleCents"],
+    ];
+
+    for (const [amountKey, centsKey] of amountFields) {
+      if (Object.hasOwn(partialOverrides, centsKey)) {
+        const val = partialOverrides[centsKey];
+        if (val === null || val === undefined || val === "") {
+          delete nextOverrides[centsKey];
+          delete nextOverrides[amountKey];
+        } else if (Number.isInteger(val) && val >= 0) {
+          nextOverrides[centsKey] = val;
+          delete nextOverrides[amountKey];
+        } else {
+          return {
+            ok: false,
+            reason: `Invalid integer cents for ${centsKey}.`,
+            field: amountKey,
+          };
+        }
+      } else if (Object.hasOwn(partialOverrides, amountKey)) {
+        const val = partialOverrides[amountKey];
+        if (val === null || val === undefined || String(val).trim() === "") {
+          delete nextOverrides[centsKey];
+          delete nextOverrides[amountKey];
+        } else {
+          const parsedCents = parseAmountToCents(val);
+          if (parsedCents === null) {
+            return {
+              ok: false,
+              reason: `Enter a valid non-negative amount for ${amountKey}.`,
+              field: amountKey,
+            };
+          }
+          nextOverrides[centsKey] = parsedCents;
+          delete nextOverrides[amountKey];
+        }
+      }
+    }
+
+    const auditDate = this.getEffectiveAuditDate();
+    const checkEval = evaluateCustomClaim(this.customDocumentText, {
+      overrides: nextOverrides,
+      auditDate,
+    });
+    if (!checkEval.ok) {
+      return { ok: false, reason: checkEval.reason, field: "overrides" };
+    }
+
+    this.customOverrides = nextOverrides;
+    this._recomputeCurrentCase({ bumpVersion: true, syncDom: true });
+    this.addTraceEntry(
+      "RULES",
+      `Custom overrides updated -> ${this.evaluation.financialAudit.kpiLabel}: ${this.evaluation.financialAudit.disputedAmountFormatted}`,
+      "PASS",
+    );
+    this._notify("custom-overrides-updated", { stateVersion: this.stateVersion });
+    return {
+      ok: true,
+      caseId: this.caseId,
+      stateVersion: this.stateVersion,
+      disputedAmountFormatted: this.evaluation.financialAudit.disputedAmountFormatted,
+    };
   }
 
   /**
@@ -678,10 +889,13 @@ export class ClaimLensState {
    */
   resetWorkbench() {
     this.caseId = "us-nsa-er";
+    this._lastSyntheticCaseId = "us-nsa-er";
     this.policyDay = 112;
     this.ipiAttackArmed = false;
     this.customDocumentActive = false;
     this.customDocumentText = "";
+    this.customOverrides = {};
+    this.customExtracted = null;
     this.peerResult = null;
     this.deepLinkReceipt = null;
     this._recomputeCurrentCase({ bumpVersion: true, syncDom: true });
@@ -707,10 +921,10 @@ export class ClaimLensState {
     const { caseId, appealTrack, filingDeadline, expectedVersion } = args;
     const recipientLabel = typeof args.recipientLabel === "string" ? args.recipientLabel.trim() : "";
 
-    if (!hasSyntheticCase(caseId)) {
+    if (!RECEIPT_CASE_IDS.includes(caseId)) {
       return {
         ok: false,
-        reason: `Unsupported caseId "${String(caseId)}". Expected one of: ${CASE_IDS.join(", ")}.`,
+        reason: `Unsupported caseId "${String(caseId)}". Expected one of: ${RECEIPT_CASE_IDS.join(", ")}.`,
         field: "caseId",
       };
     }
@@ -816,7 +1030,10 @@ export class ClaimLensState {
       recipientLabel: check.recipientLabel,
       appealTrack: check.appealTrack,
       filingDeadline: check.filingDeadline,
-      policyDay: this.caseId === "cn-nfra-short-term" ? this.policyDay : null,
+      policyDay:
+        this.caseId === "cn-nfra-short-term"
+          ? this.policyDay
+          : (this.evaluation?.policyDay ?? null),
       disputedAmountCents: this.evaluation.financialAudit.disputedAmountCents,
       disputedAmountFormatted: this.evaluation.financialAudit.disputedAmountFormatted,
       findingIds: this.evaluation.regulatoryFindings.map((f) => f.findingId),
@@ -918,22 +1135,31 @@ export class ClaimLensState {
     };
   }
 
-  getPrivateLetter(receiptHash = this.lastReceipt?.chain?.chainRootSha256) {
+  getPrivateLetter(receiptHash = undefined) {
     if (receiptHash && this._privateLetters.has(receiptHash)) {
       return this._privateLetters.get(receiptHash);
+    }
+    const activeReceiptHash =
+      this.lastReceipt &&
+      this.lastReceipt.payload?.findingsPayload?.caseId === this.caseId &&
+      this.lastReceipt.stateVersion === this.stateVersion - 1
+        ? this.lastReceipt.chain?.chainRootSha256
+        : null;
+    if (activeReceiptHash && this._privateLetters.has(activeReceiptHash)) {
+      return this._privateLetters.get(activeReceiptHash);
     }
     // Live preview for current unsealed case strictly inside local browser tab
     const previewDraft = buildAppealLetter({
       caseData: this.caseData,
       evaluation: this.evaluation,
       redactedText: this.redactionResult.redactedText,
-      receiptHash: this.lastReceipt?.chain?.chainRootSha256 || "UNSEALED_LOCAL_PREVIEW",
+      receiptHash: activeReceiptHash || "UNSEALED_LOCAL_PREVIEW",
     });
     if (!previewDraft.ok) return null;
     const rehydrated = rehydrate(previewDraft.redactedLetter, this.vault);
     return {
-      receiptId: this.lastReceipt?.receiptId || "PREVIEW",
-      receiptHash: this.lastReceipt?.chain?.chainRootSha256 || "UNSEALED_LOCAL_PREVIEW",
+      receiptId: activeReceiptHash ? this.lastReceipt?.receiptId : "PREVIEW",
+      receiptHash: activeReceiptHash || "UNSEALED_LOCAL_PREVIEW",
       caseId: this.caseId,
       subject: previewDraft.subject,
       redactedLetter: previewDraft.redactedLetter,

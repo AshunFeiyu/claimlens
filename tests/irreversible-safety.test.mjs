@@ -335,6 +335,114 @@ test("Confirmed irreversible commit seals valid 4-segment SHA-256 receipt, detec
   // Private letter was never persisted to localStorage and zero network calls fired
   assert.equal(storageWrites.length, beforeStorage);
   assert.equal(observedFetches.length, 0);
+});
 
-  globalThis.fetch = originalFetch;
+test("Custom Paste mode computes dynamic integer-cent math, updates overrides, generates custom appeal letter (zero synthetic Case 1 text), and seals verifiable SHA-256 receipt", async () => {
+  try {
+    const registry = await buildRegistry();
+    const beforeStorage = storageWrites.length;
+    const beforeFetches = observedFetches.length;
+
+    const customEob = [
+      "SYNTHETIC CUSTOM EOB — EMERGENCY ROOM VISIT",
+      "Patient: Jane Doe",
+      "DOB: 1991-08-22",
+      "SSN: 900-44-7788",
+      "Policy ID: UHC-CA-5520914",
+      "MRN: MRN-308114",
+      "Phone: (415) 555-0142",
+      "Email: jane.doe.demo@example.test",
+      "Emergency Facility: Pacific Harbor Medical Center",
+      "Adverse Determination Date: 2026-12-20",
+      "Gross Billed Charges: $9,000.00",
+      "Out-of-Network Patient Responsibility Assessed: $6,200.00",
+      "Plan Qualifying Payment Amount (QPA): $2,500.00",
+      "Remaining In-Network Deductible: $500.00",
+      "In-Network Coinsurance: 20%",
+    ].join("\n");
+
+    const applied = App.page.applyCustomDocument(customEob);
+    assert.equal(applied.ok, true);
+    assert.equal(applied.caseId, "custom-document");
+    assert.equal(applied.disputedAmountFormatted, "$5,300.00");
+
+    const customState = App.page.getAuditState();
+    assert.equal(customState.caseId, "custom-document");
+    assert.equal(customState.customDocumentActive, true);
+    assert.equal(customState.disputedAmountFormatted, "$5,300.00");
+    assert.equal(customState.piiLeakedBytes, 0);
+
+    // Live override edit: raise deductible from $500 -> $1,000 => lawful = $1,000 + 20% * ($2,500 - $1,000) = $1,300 => disputed = $4,900.00
+    const updated = App.page.updateCustomOverrides({ deductible: "1000.00" });
+    assert.equal(updated.ok, true);
+    assert.equal(updated.disputedAmountFormatted, "$4,900.00");
+
+    const preview = App.page.getPrivateLetter();
+    assert.ok(preview.rehydratedLetter.includes("Jane Doe"));
+    assert.ok(preview.rehydratedLetter.includes("$4,900.00"));
+    for (const forbidden of ["$18,450", "appendicitis", "Elena Vance", "Empire Metro Health Plan"]) {
+      assert.equal(
+        preview.rehydratedLetter.includes(forbidden),
+        false,
+        `Custom appeal letter leaked hardcoded Case 1 text: ${forbidden}`,
+      );
+    }
+
+    // Seal SHA-256 receipt for custom-document through real AssistantMount.review()
+    const stateBeforeSeal = App.page.getAuditState();
+    const slyData = {};
+    document.provide("#ns-input", [new StubElement("textarea")]);
+    const confirmCtx = makeCtx(registry, AssistantMount.review, slyData);
+    const entry = await getReceiptTool(confirmCtx);
+    const args = {
+      caseId: stateBeforeSeal.caseId,
+      recipientLabel: stateBeforeSeal.recipientLabel,
+      appealTrack: stateBeforeSeal.appealTrack,
+      filingDeadline: stateBeforeSeal.filingDeadline,
+      expectedVersion: stateBeforeSeal.version,
+    };
+
+    const runPromise = dispatchToolCall(confirmCtx, entry, args, null, []);
+    await Promise.resolve();
+    const dialog = document.body.children.at(-1);
+    assert.equal(dialog?.open, true);
+    const confirmBtn = dialog
+      .querySelectorAll("button")
+      .find((b) => b.textContent === AssistantMount.DIALOGS.issue_appeal_receipt.confirm);
+    assert.ok(confirmBtn);
+    confirmBtn.dispatch("click");
+
+    const receipt = await runPromise;
+    assert.equal(receipt.status, "succeeded");
+    assert.equal(receipt.result.ok, true);
+    assert.equal(receipt.result.caseId, "custom-document");
+    assert.equal(receipt.result.disputedAmountFormatted, "$4,900.00");
+    assert.equal(receipt.result.piiLeakedBytes, 0);
+    assert.equal(receipt.result.sly_data, undefined);
+    assert.equal(detectRawPii(receipt.result).hasPii, false);
+    assert.equal(JSON.stringify(receipt.result).includes("Jane Doe"), false);
+    assert.equal(JSON.stringify(receipt.result).includes("900-44-7788"), false);
+
+    assert.ok(slyData.private_rehydrated_letter.includes("Jane Doe"));
+    assert.ok(slyData.private_rehydrated_letter.includes("900-44-7788"));
+    assert.ok(slyData.private_rehydrated_letter.includes("UHC-CA-5520914"));
+    assert.ok(slyData.private_rehydrated_letter.includes("$4,900.00"));
+    for (const forbidden of ["$18,450", "appendicitis", "Elena Vance", "Empire Metro Health Plan"]) {
+      assert.equal(
+        slyData.private_rehydrated_letter.includes(forbidden),
+        false,
+        `Sealed custom letter leaked hardcoded Case 1 text: ${forbidden}`,
+      );
+    }
+
+    const verifyOk = await verifyReceipt(App.page.lastReceipt, {
+      rawText: App.page.rawDocumentText,
+    });
+    assert.equal(verifyOk.valid, true);
+
+    assert.equal(storageWrites.length, beforeStorage);
+    assert.equal(observedFetches.length, beforeFetches);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

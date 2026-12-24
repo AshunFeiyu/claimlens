@@ -1,7 +1,7 @@
 {
   "url": "http://localhost:8081/",
   "check_version": "1.0.0",
-  "checked_at": "2026-12-22T13:52:13.410Z",
+  "checked_at": "2026-12-24T08:20:53.624Z",
   "result": "PASS",
   "retry": false,
   "summary": "Result: PASS. The files and the page meet the Stage 1 criteria. The check skipped the real model request (--scripted-only), so it didn't confirm that a real model accepts the page's requests.",
@@ -490,7 +490,7 @@
       {
         "try": 1,
         "outcome": "finished",
-        "ms": 4822
+        "ms": 4826
       }
     ],
     "real_request": {
