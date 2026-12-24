@@ -16,8 +16,8 @@
 - **Zero-Install Live Browser ESM SDK**: `https://claimlens-web.github.io/lib/pii-airlock/index.js` · `https://claimlens-web.github.io/lib/pii-airlock/badge.js`
 - **Official Directory PR**: `https://github.com/cognizant-ai-labs/agentic-web/pull/336` (**Approved & Merged**, `2026-12-22`)
 - **Public Source Repository**: `https://github.com/AshunFeiyu/claimlens`
-- **Live Conformance CI Proof**: `https://github.com/AshunFeiyu/claimlens/actions/runs/51548344183`
-- **Demo Video URL (`1:52`, Public YouTube)**: `https://www.youtube.com/watch?v=scdzAUecfZw` *(hosted player mirror: `https://claimlens-web.github.io/demo.html`, local master: `sites/claimlens/assets/demo.mp4`, WebVTT captions: `sites/claimlens/assets/demo.vtt`)*
+- **Live Conformance CI Proof**: `https://github.com/AshunFeiyu/claimlens/actions/runs/51554914186`
+- **Demo Video URL (`1:51`, 1440p Public YouTube)**: `https://www.youtube.com/watch?v=r5TImPYTWZQ` *(hosted player mirror: `https://claimlens-web.github.io/demo.html`, local 1080p master: `sites/claimlens/assets/demo.mp4`, WebVTT captions: `sites/claimlens/assets/demo.vtt`)*
 - **Built With Tags**: `open-agentic-web`, `neuro-san`, `mozilla-otari`, `javascript`, `es-modules`, `web-crypto-api`, `web-components`, `shadow-dom`, `svg`, `github-pages`, `node.js`, `html5`, `css3`
 
 ---
@@ -30,7 +30,7 @@
 - Zero-Install Browser ESM Imports (`0` 404): `https://claimlens-web.github.io/lib/pii-airlock/index.js` and `https://claimlens-web.github.io/lib/pii-airlock/badge.js`
 - Official Directory Registration (`cognizant-ai-labs/agentic-web#336`, Approved & Merged `2026-12-22`): https://github.com/cognizant-ai-labs/agentic-web/pull/336
 - Source Code & Reusable SDK (`@claimlens/pii-airlock`, MIT): https://github.com/AshunFeiyu/claimlens
-- Public Live Conformance CI Proof (unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`): https://github.com/AshunFeiyu/claimlens/actions/runs/51548344183
+- Public Live Conformance CI Proof (unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`): https://github.com/AshunFeiyu/claimlens/actions/runs/51554914186
 - Live Stage-1 Conformance (`Criteria.VERSION = "1.0.0"`, 28 checks): Origin 1 `Result: PASS` (`27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`, `S2 site.https` PASS, `P1/P3/P4/P5/P6` PASS, sole INFO `P2 --scripted-only`, `docs/conformance-live-origin1.json`); Origin 2 `Result: PASS` (`26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`, `S2 site.https` PASS, `P1/P3/P5/P6` PASS, INFOs `P2 --scripted-only` & `P4` stateless read-only, `docs/conformance-live-origin2.json`); Live HTTP Headers `20/20 PASS`; Live `check_partner.mjs` `3/3 PASS` (`0 errors, 0 warnings`); CI workflow supports automatic live `P2` when `CONFORMANCE_OTARI_API_KEY` secret is set
 - Verified Test Suite (`npm test`): **74/74 PASS** (`27` `@claimlens/pii-airlock`, `17` `@claimlens/domain-core`, `5` irreversible-safety & custom paste, `16` Origin 1 agentified, `9` Origin 2 agentified)
 
@@ -90,7 +90,7 @@ ClaimLens operates as two independent, 100% static HTTPS Open Agentic Websites p
 
 - **74/74 Automated Tests Passing** with zero external npm dependencies: `@claimlens/pii-airlock` (`27` tests covering 13-provider `wrapAgentFetch()`, unlabeled EN+ZH names, and `tampered` badge state), `@claimlens/domain-core` (`17` tests covering 3 cases, custom EOB parsing, 4 overrides, dynamic US/CN appeal letters, and statutory desk), irreversible-safety & custom paste (`5` tests), Origin 1 agentified runtime (`16` tests), and Origin 2 agentified runtime (`9` tests).
 - **Official Directory Inclusion**: Both `ClaimLens` and `StatutoryRights Desk` were **Approved & Merged** (`2026-12-22`) into `cognizant-ai-labs/agentic-web/docs/agentic_websites.md` via [PR #336](https://github.com/cognizant-ai-labs/agentic-web/pull/336), alongside cross-team peer interop with `Agent Customs`.
-- **Live Dual-Origin Stage-1 Conformance Verified** in public GitHub Actions ([Run #51548344183](https://github.com/AshunFeiyu/claimlens/actions/runs/51548344183)) against unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`: `74/74` automated tests PASS, Origin 1 `Result: PASS` (`27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`, `docs/conformance-live-origin1.json`), Origin 2 `Result: PASS` (`26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`, `docs/conformance-live-origin2.json`), live HTTP headers `20/20 PASS` (`HTTP 200`, `ACAO: *`, zero `X-Frame-Options`, JS MIME), live `check_partner.mjs` `3/3 PASS` (`0 errors, 0 warnings`), and `build_network.mjs --check` exit `0`. The daily CI workflow now automatically runs live `P2` (`--live-model`) when `CONFORMANCE_OTARI_API_KEY` is configured as a repository secret and validates only our own origins so external peer uptime cannot break CI.
+- **Live Dual-Origin Stage-1 Conformance & Real-Model Tool Schema Proof**: Verified in public GitHub Actions ([Run #51554914186](https://github.com/AshunFeiyu/claimlens/actions/runs/51554914186)) against unmodified `cognizant-ai-labs/agentic-web` @ `a54a1e49`: `74/74` automated tests PASS, Origin 1 `Result: PASS` (`27 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 1 INFO`, `docs/conformance-live-origin1.json`), Origin 2 `Result: PASS` (`26 PASS / 0 FAIL / 0 WARN / 0 REVIEW / 2 INFO`, `docs/conformance-live-origin2.json`), live HTTP headers `20/20 PASS` (`HTTP 200`, `ACAO: *`, zero `X-Frame-Options`, JS MIME), live `check_partner.mjs` `3/3 PASS` (`0 errors, 0 warnings`) plus third-party `Agent Customs` `check_partner.mjs` PASS, and `build_network.mjs --check` exit `0`. All `18/18` serialized OpenAI tool schemas across all 3 agents (`10` front concierge + `4` specialist including irreversible `website_issue_appeal_receipt` + `4` Origin 2 clerk) were also verified live against Google AI Studio (`generativelanguage.googleapis.com/v1beta/openai/chat/completions`, HTTP `200`, live `wrapAgentFetch()` PII redaction confirmed). The daily CI workflow automatically enables live `P2` (`--live-model`) when `CONFORMANCE_OTARI_API_KEY` is configured as a repository secret and validates only our own origins so external peer uptime cannot break CI.
 - **2x Retina Desktop & Mobile Visual QC**: Verified across 5 headless Chrome captures (`1440x900` and `390x844`) with `0px` horizontal overflow, `0` console errors, and compact Light DOM (`< 550` nodes).
 - **Three Zero-404 Open-Source Building Blocks**: Live Browser ESM `@claimlens/pii-airlock` (`https://claimlens-web.github.io/lib/pii-airlock/index.js`), `<claim-lens-badge>` (`https://claimlens-web.github.io/lib/pii-airlock/badge.js`), and the public `StatutoryRights Desk` bridge ready for any Open Agentic Web site to reuse.
 
@@ -124,9 +124,11 @@ Open-Source Repository (MIT): https://github.com/AshunFeiyu/claimlens
 
 Chapters:
 0:00 Red-Team Bilingual IPI Quarantine Cold Open (Case 1 US ER EOB)
-0:14 Bidirectional Local PII Airlock (0 B Raw PII Outbound), $12,330 Overcharge Math, Case 2 (72h IRO) & Case 3 (China Art. 17 & Waiting-Period Slider)
-0:38 Dual-Origin Zero-PII Consent Card -> StatutoryRights Desk (Origin 2) -> 3-Layer Irreversible SHA-256 Appeal Receipt & Local Rehydration
-1:18 Reusable @claimlens/pii-airlock (3-line ESM) + <claim-lens-badge> + Official Conformance & 74/74 Test Proof
+0:14 Bidirectional Local PII Airlock (0 B Raw PII Outbound), $12,330 Overcharge Math & Live Custom EOB Paste ($9,000 -> $5,300)
+0:24 Case 2 (72h Oncology IRO) & Case 3 China NFRA Waiting-Period Slider (Day 45 -> Day 112)
+0:38 Dual-Origin Zero-PII Consent Card -> StatutoryRights Desk (Origin 2) -> SHA-256 Appeal Receipt, Local Rehydration & Tamper Detected Badge
+1:12 Zero-Key 2-Agent Replay + Open Light DOM Agent Graph (ClaimLens, StatutoryRights Desk, Agent Customs)
+1:26 Zero-404 Live Browser ESM SDK (@claimlens/pii-airlock + <claim-lens-badge>) & 74/74 Tests + Live Stage-1 Conformance Proof
 
 Disclaimer: Structured Statutory Reference — Informational Audit Aid, Not Legal Advice. Built-in demo cases use synthetic patient data.
 ```

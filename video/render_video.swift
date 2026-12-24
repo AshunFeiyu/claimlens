@@ -8,7 +8,7 @@ import Foundation
 
 struct RenderConfig {
     var timelinePath = "video/build/audio_v2/timeline.json"
-    var framesDir = "video/build/frames_v2"
+    var framesDir = "video/build/frames_v3"
     var assetsDir = "video/assets"
     var outPath = "video/build/demo.mp4"
     var out1440pPath: String? = nil
@@ -54,14 +54,18 @@ struct FrameEntry: Decodable {
     let width: Int
     let height: Int
     let bytes: Int
-    let weight: Double
+    let tMs: Double?
+    let weight: Double?
     let tag: String
 }
 
 struct SequenceEntry: Decodable {
     let id: String
     let label: String
+    let durationMs: Double?
     let frameCount: Int
+    let avgFps: Double?
+    let activeFps: Double?
     let frames: [FrameEntry]
 }
 
@@ -188,6 +192,12 @@ func easeOutCubic(_ x: Double) -> Double {
 }
 
 @inline(__always)
+func easeInOutCubic(_ x: Double) -> Double {
+    let t = clamp01(x)
+    return t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0
+}
+
+@inline(__always)
 func easeOutExpo(_ x: Double) -> Double {
     let t = clamp01(x)
     return t >= 1.0 ? 1.0 : 1.0 - pow(2.0, -10.0 * t)
@@ -207,7 +217,7 @@ final class ImageBank {
     private var lruOrder: [String] = []
     private let maxCachedFrames: Int
 
-    init(maxCachedFrames: Int = 12) {
+    init(maxCachedFrames: Int = 8) {
         self.maxCachedFrames = maxCachedFrames
     }
 
@@ -315,17 +325,18 @@ func measureTextWidth(_ text: String, font: NSFont) -> CGFloat {
     return NSAttributedString(string: text, attributes: attrs).size().width
 }
 
-// MARK: - Obsidian Telemetry V2 Continuous-Motion Renderer
+// MARK: - Obsidian Telemetry V3 Silky-Smooth 30fps Renderer
 
 final class VideoRenderer {
     static let logicalWidth: CGFloat = 1920.0
     static let logicalHeight: CGFloat = 1080.0
     static let fps = 30
+    static let sceneCrossfadeMs: Double = 220.0
 
     let cfg: RenderConfig
     let timeline: Timeline
     let manifest: CaptureManifest
-    let images = ImageBank(maxCachedFrames: 14)
+    let images = ImageBank(maxCachedFrames: 8)
     let conf1: ConformanceSummary
     let conf2: ConformanceSummary
 
@@ -358,15 +369,13 @@ final class VideoRenderer {
         _ = images.pin(name: "cover-16x9-1440p.png", path: "\(cfg.assetsDir)/cover-16x9-1440p.png")
     }
 
-    func activeScene(atMs ms: Double) -> (TimelineScene, Double) {
-        for sc in timeline.scenes {
+    func activeSceneIndex(atMs ms: Double) -> Int {
+        for (idx, sc) in timeline.scenes.enumerated() {
             if ms >= Double(sc.start_ms) && ms < Double(sc.end_ms) {
-                let dur = max(1.0, Double(sc.duration_ms))
-                return (sc, clamp01((ms - Double(sc.start_ms)) / dur))
+                return idx
             }
         }
-        let last = timeline.scenes.last!
-        return (last, 1.0)
+        return max(0, timeline.scenes.count - 1)
     }
 
     func activeCue(atMs ms: Double) -> SubtitleCue? {
@@ -378,50 +387,83 @@ final class VideoRenderer {
         return nil
     }
 
-    /// Resolves the exact live browser frame for a sequence at normalized time t in [0, 1].
-    func sampleSequence(_ seqId: String, at localT: Double) -> (CGImage?, FrameEntry?) {
+    /// Real-time 1x monotonic timestamp lookup into a recorded high-FPS screencast sequence!
+    /// Uses O(log N) binary search over `frame.tMs` and clamps cleanly at start/end during holds.
+    func sampleSequence(_ seqId: String, elapsedMs: Double, sceneDurationMs: Double) -> (CGImage?, FrameEntry?) {
         guard let seq = manifest.sequences[seqId], !seq.frames.isEmpty else {
             return (nil, nil)
         }
+        let frames = seq.frames
+
+        // V3 path: exact monotonic tMs timeline (1x real-time playback)
+        if frames[0].tMs != nil {
+            let recDur = seq.durationMs ?? (frames.last?.tMs ?? sceneDurationMs)
+            // Pure 1:1 real-time playback when recorded duration matches scene closely;
+            // only gently re-time if network RTT caused >400ms drift so the scene ending is never clipped.
+            let lookupMs: Double
+            if recDur > sceneDurationMs + 400.0 && sceneDurationMs > 1.0 {
+                lookupMs = clamp01(elapsedMs / sceneDurationMs) * recDur
+            } else {
+                lookupMs = max(0.0, elapsedMs)
+            }
+
+            if lookupMs <= (frames[0].tMs ?? 0.0) {
+                let first = frames[0]
+                return (images.loadFrame(relPath: first.file, rootDir: cfg.framesDir), first)
+            }
+            if lookupMs >= (frames.last?.tMs ?? 0.0) {
+                let last = frames.last!
+                return (images.loadFrame(relPath: last.file, rootDir: cfg.framesDir), last)
+            }
+
+            // Binary search for largest index with tMs <= lookupMs
+            var lo = 0
+            var hi = frames.count - 1
+            while lo < hi {
+                let mid = (lo + hi + 1) >> 1
+                if (frames[mid].tMs ?? 0.0) <= lookupMs {
+                    lo = mid
+                } else {
+                    hi = mid - 1
+                }
+            }
+            let chosen = frames[lo]
+            return (images.loadFrame(relPath: chosen.file, rootDir: cfg.framesDir), chosen)
+        }
+
+        // Fallback V2 weight-based sampling (kept strictly for backwards compatibility)
+        let localT = clamp01(elapsedMs / max(1.0, sceneDurationMs))
         var totalW = 0.0
-        for f in seq.frames { totalW += max(0.05, f.weight) }
-        let target = clamp01(localT) * totalW
+        for f in frames { totalW += max(0.05, f.weight ?? 1.0) }
+        let target = localT * totalW
         var acc = 0.0
-        var chosen = seq.frames.last!
-        for f in seq.frames {
-            acc += max(0.05, f.weight)
+        var chosen = frames.last!
+        for f in frames {
+            acc += max(0.05, f.weight ?? 1.0)
             if target <= acc {
                 chosen = f
                 break
             }
         }
-        let img = images.loadFrame(relPath: chosen.file, rootDir: cfg.framesDir)
-        return (img, chosen)
+        return (images.loadFrame(relPath: chosen.file, rootDir: cfg.framesDir), chosen)
     }
 
-    func renderFrame(into ctx: CGContext, outWidth: Int, outHeight: Int, timeMs: Double) {
+    private func renderSceneLayer(
+        _ ctx: CGContext,
+        scene: TimelineScene,
+        elapsedMs: Double,
+        globalTimeMs: Double,
+        outWidth: Int
+    ) {
         let W = Self.logicalWidth
         let H = Self.logicalHeight
-        let scaleX = CGFloat(outWidth) / W
-        let scaleY = CGFloat(outHeight) / H
+        let sceneDur = max(1.0, Double(scene.duration_ms))
+        let localT = clamp01(elapsedMs / sceneDur)
 
-        // Flip to top-left origin and scale cleanly into target bitmap dimensions (1080p or native 1440p!)
-        ctx.saveGState()
-        ctx.translateBy(x: 0, y: CGFloat(outHeight))
-        ctx.scaleBy(x: scaleX, y: -scaleY)
-
-        let nsGC = NSGraphicsContext(cgContext: ctx, flipped: true)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = nsGC
-
-        let (scene, localT) = activeScene(atMs: timeMs)
-        let globalT = clamp01(timeMs / max(1.0, Double(timeline.total_duration_ms)))
-
-        // Determine scene visual state & live accent
-        let state = resolveSceneState(sceneId: scene.id, localT: localT)
+        let state = resolveSceneState(sceneId: scene.id, elapsedMs: elapsedMs, sceneDurationMs: sceneDur, localT: localT)
 
         // 1. Background obsidian canvas + dot grid + restrained ambient tint
-        drawObsidianBackground(ctx, width: W, height: H, accent: state.accent, timeSec: timeMs / 1000.0)
+        drawObsidianBackground(ctx, width: W, height: H, accent: state.accent, timeSec: globalTimeMs / 1000.0)
 
         // 2. Scene body
         switch scene.id {
@@ -446,21 +488,79 @@ final class VideoRenderer {
         default:
             renderScene10Closing(ctx, localT: localT, use1440pAsset: outWidth >= 2560)
         }
+    }
 
-        // 3. Subtle 2px global progress hairline at very top edge
+    func renderFrame(into ctx: CGContext, outWidth: Int, outHeight: Int, timeMs: Double) {
+        let W = Self.logicalWidth
+        let H = Self.logicalHeight
+        let scaleX = CGFloat(outWidth) / W
+        let scaleY = CGFloat(outHeight) / H
+
+        // Flip to top-left origin and scale cleanly into target bitmap dimensions (1080p or native 1440p!)
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: CGFloat(outHeight))
+        ctx.scaleBy(x: scaleX, y: -scaleY)
+
+        let nsGC = NSGraphicsContext(cgContext: ctx, flipped: true)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsGC
+
+        let sceneIdx = activeSceneIndex(atMs: timeMs)
+        let scene = timeline.scenes[sceneIdx]
+        let elapsedMs = max(0.0, timeMs - Double(scene.start_ms))
+        let globalT = clamp01(timeMs / max(1.0, Double(timeline.total_duration_ms)))
+
+        let currentAccent = resolveSceneAccent(sceneId: scene.id, elapsedMs: elapsedMs, sceneDurationMs: max(1.0, Double(scene.duration_ms)))
+
+        // Smooth 220ms cubic crossfade ONLY between distinct scenes (zero harsh cuts, zero mid-scene smearing!)
+        if sceneIdx > 0 && elapsedMs < Self.sceneCrossfadeMs {
+            let prevScene = timeline.scenes[sceneIdx - 1]
+            let prevElapsed = max(0.0, Double(prevScene.duration_ms) - 1.0)
+            renderSceneLayer(
+                ctx,
+                scene: prevScene,
+                elapsedMs: prevElapsed,
+                globalTimeMs: Double(prevScene.end_ms) - 1.0,
+                outWidth: outWidth
+            )
+
+            let alpha = easeInOutCubic(elapsedMs / Self.sceneCrossfadeMs)
+            ctx.saveGState()
+            ctx.setAlpha(CGFloat(alpha))
+            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            renderSceneLayer(
+                ctx,
+                scene: scene,
+                elapsedMs: elapsedMs,
+                globalTimeMs: timeMs,
+                outWidth: outWidth
+            )
+            ctx.endTransparencyLayer()
+            ctx.restoreGState()
+        } else {
+            renderSceneLayer(
+                ctx,
+                scene: scene,
+                elapsedMs: elapsedMs,
+                globalTimeMs: timeMs,
+                outWidth: outWidth
+            )
+        }
+
+        // 3. Subtle 2px global progress hairline at very top edge (steady across scene crossfades)
         ctx.saveGState()
         ctx.setFillColor(Palette.hairline.withAlphaComponent(0.14).cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: W, height: 2))
-        ctx.setFillColor(state.accent.withAlphaComponent(0.85).cgColor)
+        ctx.setFillColor(currentAccent.withAlphaComponent(0.85).cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: W * CGFloat(globalT), height: 2))
         ctx.restoreGState()
 
-        // 4. Frosted Obsidian Single-Line Subtitle Bar (y=992..1048, zero UI overlap)
+        // 4. Frosted Obsidian Single-Line Subtitle Bar (y=992..1048, zero UI overlap, steady across crossfades)
         if let cue = activeCue(atMs: timeMs) {
             drawSubtitleBar(ctx, text: cue.text)
         }
 
-        // 5. Smooth fade-in (0.0-0.25s) and fade-out (final 0.45s)
+        // 5. Smooth opening fade-in (0.0-0.25s) and closing fade-out (final 0.45s)
         let totalSec = Double(timeline.total_duration_ms) / 1000.0
         let sec = timeMs / 1000.0
         if sec < 0.25 {
@@ -487,13 +587,24 @@ final class VideoRenderer {
         var crimsonPulse: Double = 0.0
     }
 
-    private func resolveSceneState(sceneId: Int, localT: Double) -> ResolvedSceneState {
+    private func resolveSceneAccent(sceneId: Int, elapsedMs: Double, sceneDurationMs: Double) -> NSColor {
+        switch sceneId {
+        case 0: return elapsedMs < 1100 ? Palette.emerald : Palette.crimson
+        case 1, 6, 7, 8, 10: return Palette.emerald
+        case 2: return elapsedMs < 4600 ? Palette.amber : Palette.emerald
+        case 3: return Palette.amber
+        case 4, 5, 9: return Palette.cyan
+        default: return Palette.emerald
+        }
+    }
+
+    private func resolveSceneState(sceneId: Int, elapsedMs: Double, sceneDurationMs: Double, localT: Double) -> ResolvedSceneState {
         switch sceneId {
         case 0:
-            let (img, entry) = sampleSequence("seq0_cold_open", at: localT)
+            let (img, entry) = sampleSequence("seq0_cold_open", elapsedMs: elapsedMs, sceneDurationMs: sceneDurationMs)
             let tag = entry?.tag ?? ""
             let isBaseline = tag.hasPrefix("baseline")
-            let pulse = !isBaseline && localT < 0.68 ? (sin(localT * 20.0) * 0.5 + 0.5) : 0.0
+            let pulse = !isBaseline && localT < 0.72 ? (sin(localT * 18.0) * 0.5 + 0.5) : 0.0
             return ResolvedSceneState(
                 frameImg: img,
                 url: isBaseline ? "\(cfg.origin1)/?case=us-nsa-er" : "\(cfg.origin1)/?case=us-nsa-er&ipi=1",
@@ -505,7 +616,7 @@ final class VideoRenderer {
             )
 
         case 1:
-            let (img, entry) = sampleSequence("seq1_diff_and_custom", at: localT)
+            let (img, entry) = sampleSequence("seq1_diff_and_custom", elapsedMs: elapsedMs, sceneDurationMs: sceneDurationMs)
             let tag = entry?.tag ?? ""
             let isCustomReady = tag.contains("5300")
             let isPasteEmpty = tag.contains("paste_empty") || tag.contains("frame_paste")
@@ -531,7 +642,7 @@ final class VideoRenderer {
             )
 
         case 2:
-            let (img, entry) = sampleSequence("seq2_case3_slider", at: localT)
+            let (img, entry) = sampleSequence("seq2_case3_slider", elapsedMs: elapsedMs, sceneDurationMs: sceneDurationMs)
             let tag = entry?.tag ?? "day_45"
             var day = 45
             if let range = tag.range(of: "day_") {
@@ -552,7 +663,7 @@ final class VideoRenderer {
             )
 
         case 3:
-            let (img, entry) = sampleSequence("seq3_consent_gate", at: localT)
+            let (img, entry) = sampleSequence("seq3_consent_gate", elapsedMs: elapsedMs, sceneDurationMs: sceneDurationMs)
             let tag = entry?.tag ?? ""
             let isPre = tag == "pre_consent"
             return ResolvedSceneState(
@@ -567,7 +678,7 @@ final class VideoRenderer {
             )
 
         case 4:
-            let (img, entry) = sampleSequence("seq4_origin2_desk", at: localT)
+            let (img, entry) = sampleSequence("seq4_origin2_desk", elapsedMs: elapsedMs, sceneDurationMs: sceneDurationMs)
             let tag = entry?.tag ?? ""
             let rejected = tag.contains("rejected")
             return ResolvedSceneState(
@@ -579,11 +690,11 @@ final class VideoRenderer {
                     ? "ZERO-PII GUARD · FAKE SSN REJECTED (0 B ECHOED)"
                     : "ORIGIN 2 LIVE · callerOrigins: [\"*\"] · 0 B PII",
                 badgeColor: rejected ? Palette.crimson : Palette.cyan,
-                crimsonPulse: rejected ? 0.5 : 0.0
+                crimsonPulse: rejected ? 0.45 : 0.0
             )
 
         case 5:
-            let (img, entry) = sampleSequence("seq5_peer_rpc_review", at: localT)
+            let (img, entry) = sampleSequence("seq5_peer_rpc_review", elapsedMs: elapsedMs, sceneDurationMs: sceneDurationMs)
             let tag = entry?.tag ?? ""
             let isDialog = tag.contains("review_dialog")
             let isInflight = tag.contains("consent_approving") || tag.contains("rpc_inflight")
@@ -601,7 +712,7 @@ final class VideoRenderer {
             )
 
         case 6:
-            let (img, entry) = sampleSequence("seq6_seal_tamper", at: localT)
+            let (img, entry) = sampleSequence("seq6_seal_tamper", elapsedMs: elapsedMs, sceneDurationMs: sceneDurationMs)
             let tag = entry?.tag ?? ""
             let tampered = tag.contains("tamper")
             return ResolvedSceneState(
@@ -613,11 +724,11 @@ final class VideoRenderer {
                     ? "1-BYTE TAMPER TEST · LIVE BADGE: TAMPER DETECTED"
                     : "4/4 SHA-256 SEALED · PRIVATE LETTER REHYDRATED LOCALLY",
                 badgeColor: tampered ? Palette.crimson : Palette.emerald,
-                crimsonPulse: tampered ? 0.6 : 0.0
+                crimsonPulse: tampered ? 0.55 : 0.0
             )
 
         case 7:
-            let (img, entry) = sampleSequence("seq7_assistant_replay", at: localT)
+            let (img, entry) = sampleSequence("seq7_assistant_replay", elapsedMs: elapsedMs, sceneDurationMs: sceneDurationMs)
             let tag = entry?.tag ?? ""
             let (badge, col): (String, NSColor)
             if tag.contains("beat_1") {
@@ -711,16 +822,11 @@ final class VideoRenderer {
         ctx.restoreGState()
     }
 
-    private func drawTopHud(_ ctx: CGContext, actTag: String, badgeText: String, badgeColor: NSColor, localT: Double) {
+    private func drawTopHud(_ ctx: CGContext, actTag: String, badgeText: String, badgeColor: NSColor) {
         let W = Self.logicalWidth
-        let enter = easeOutExpo(min(1.0, localT * 5.0))
-        let yOffset = CGFloat((1.0 - enter) * -8.0)
-
-        ctx.saveGState()
-        ctx.setAlpha(CGFloat(0.35 + 0.65 * enter))
-
         let leftX: CGFloat = 72
-        let topY: CGFloat = 18 + yOffset
+        let topY: CGFloat = 18
+
         if let logo = images.pinnedImage("brand-512.png") {
             let logoRect = CGRect(x: leftX, y: topY, width: 28, height: 28)
             ctx.saveGState()
@@ -741,12 +847,10 @@ final class VideoRenderer {
         ctx.setFillColor(badgeColor.cgColor)
         ctx.fillEllipse(in: CGRect(x: pillRect.minX + 12, y: pillRect.midY - 3.5, width: 7, height: 7))
         drawText(badgeText, at: CGPoint(x: pillRect.minX + 26, y: pillRect.minY + 6), font: fontBadgeMono, color: badgeColor, maxWidth: pillW - 30)
-
-        ctx.restoreGState()
     }
 
     private func renderScene0ColdOpen(_ ctx: CGContext, state: ResolvedSceneState, localT: Double) {
-        let showTitleStrip = smoothstep(0.66, 0.76, localT)
+        let showTitleStrip = smoothstep(0.70, 0.80, localT)
 
         renderBrowserScene(
             ctx,
@@ -799,9 +903,9 @@ final class VideoRenderer {
         localT: Double,
         crimsonPulse: Double = 0.0
     ) {
-        drawTopHud(ctx, actTag: actTag, badgeText: badgeText, badgeColor: badgeColor, localT: localT)
+        drawTopHud(ctx, actTag: actTag, badgeText: badgeText, badgeColor: badgeColor)
 
-        // Exact 1.60:1 aspect ratio matching 1440x900 @ 2x (2880x1800) Retina Chrome captures!
+        // Exact 1.60:1 aspect ratio matching 2560x1600 (1440x900@2x) Retina Chrome screencast!
         // Window sits at y=58..972 (58px top HUD & 108px bottom subtitle zone -> 0 overlap).
         let contentW: CGFloat = 1408
         let contentH: CGFloat = 880
@@ -860,32 +964,22 @@ final class VideoRenderer {
         ctx.restoreGState()
         drawText(url, at: CGPoint(x: startX + lockW + lockGap, y: urlPill.minY + 3), font: fontUrlMono, color: Palette.textPrimary, maxWidth: urlPillW - 44, alignment: .left)
 
-        // Right chrome indicator: LIVE CHROME · 2x
-        drawText("LIVE CHROME · 2x", at: CGPoint(x: winRect.maxX - 18, y: winY + 8), font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold), color: accent.withAlphaComponent(0.85), maxWidth: 180, alignment: .right)
+        // Right chrome indicator: LIVE CHROME · 30fps
+        drawText("LIVE CHROME · 30fps", at: CGPoint(x: winRect.maxX - 18, y: winY + 8), font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold), color: accent.withAlphaComponent(0.85), maxWidth: 200, alignment: .right)
 
         ctx.setFillColor(accent.withAlphaComponent(0.28).cgColor)
         ctx.fill(CGRect(x: winX, y: winY + chromeH - 1, width: winW, height: 1))
 
-        // Viewport clipped content with ultra-restrained zoom (1.00 -> 1.012) so 2x text stays tack-sharp!
+        // Viewport clipped content: 100% STEADY 1.00x scale (ZERO micro-zoom fighting smooth scrolling or cursor glide!)
         let vpRect = CGRect(x: winX, y: winY + chromeH, width: contentW, height: contentH)
         ctx.saveGState()
         ctx.clip(to: vpRect)
-
-        let zoom = CGFloat(1.0 + 0.012 * easeOutCubic(localT))
-        let zW = contentW * zoom
-        let zH = contentH * zoom
-        let drawRect = CGRect(
-            x: vpRect.midX - zW / 2.0,
-            y: vpRect.midY - zH / 2.0,
-            width: zW,
-            height: zH
-        )
-
         if let frame = img {
-            drawImageFlipped(ctx, frame, in: drawRect, alpha: 1.0)
+            drawImageFlipped(ctx, frame, in: vpRect, alpha: 1.0)
         }
         ctx.restoreGState()
 
+        // Smooth scene progress hairline directly under chrome bar
         ctx.setFillColor(accent.cgColor)
         ctx.fill(CGRect(x: winX, y: winY + chromeH - 2, width: winW * CGFloat(localT), height: 2))
 
@@ -902,8 +996,7 @@ final class VideoRenderer {
             ctx,
             actTag: "ACT 4 · LIVE BROWSER ESM SDK & 13-PROVIDER GUARD",
             badgeText: "ZERO-404 LIVE ESM · wrapAgentFetch() · 13 LLM PROVIDERS",
-            badgeColor: Palette.emerald,
-            localT: localT
+            badgeColor: Palette.emerald
         )
 
         // Left: Crisp Code Integration Card (NO overlays covering any code line!)
@@ -999,13 +1092,14 @@ final class VideoRenderer {
         drawText("LIVE BROWSER · OPEN LIGHT DOM RUNTIME & SDK", at: CGPoint(x: rightCard.minX + 24, y: rightCard.minY + 18), font: fontSectionKicker, color: Palette.textSecondary, maxWidth: 560)
         drawText("Mozilla Otari / 13 BYOK", at: CGPoint(x: rightCard.maxX - 24, y: rightCard.minY + 18), font: fontSectionKicker, color: Palette.emerald, maxWidth: 280, alignment: .right)
 
-        let (sdkShot, _) = sampleSequence("seq8_sdk_preview", at: 0.5)
+        let (sdkShot, _) = sampleSequence("seq8_sdk_preview", elapsedMs: 0, sceneDurationMs: 1000)
         if let shot = sdkShot {
             let shotBox = CGRect(x: rightCard.minX + 20, y: rightCard.minY + 52, width: rightCard.width - 40, height: 515)
             ctx.saveGState()
             ctx.addPath(roundedRectPath(shotBox, radius: 10))
             ctx.clip()
-            let zoom = CGFloat(1.0 + 0.012 * easeOutCubic(localT))
+            // Gentle easeInOutCubic push ONLY on non-scrolling static card
+            let zoom = CGFloat(1.0 + 0.012 * easeInOutCubic(localT))
             let zW = shotBox.width * zoom
             let zH = shotBox.height * zoom
             drawImageFlipped(ctx, shot, in: CGRect(x: shotBox.midX - zW / 2, y: shotBox.midY - zH / 2, width: zW, height: zH))
@@ -1039,8 +1133,7 @@ final class VideoRenderer {
             ctx,
             actTag: "ACT 4 · VERIFIED WAVE 1–3A ENGINEERING PROOF",
             badgeText: "74/74 TESTS · 0 WARN CI #51548344183 · PR #336 MERGED",
-            badgeColor: Palette.emerald,
-            localT: localT
+            badgeColor: Palette.emerald
         )
 
         // Left Bay: Official Conformance, Cross-Origin Interop, Gemini 18/18 & Directory PR #336
@@ -1166,7 +1259,7 @@ final class VideoRenderer {
         let H = Self.logicalHeight
         let cover = (use1440pAsset ? images.pinnedImage("cover-16x9-1440p.png") : nil) ?? images.pinnedImage("cover-16x9.png")
         if let img = cover {
-            let zoom = CGFloat(1.0 + 0.012 * easeOutCubic(localT))
+            let zoom = CGFloat(1.0 + 0.012 * easeInOutCubic(localT))
             let zW = W * zoom
             let zH = H * zoom
             drawImageFlipped(ctx, img, in: CGRect(x: (W - zW) / 2.0, y: (H - zH) / 2.0, width: zW, height: zH))
@@ -1403,13 +1496,13 @@ do {
     let outDir = outURL.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-    let tmpAudio = outDir.appendingPathComponent(".tmp_mixed_audio_v2.m4a")
-    let tmpVideo1080 = outDir.appendingPathComponent(".tmp_video_1080p.mp4")
-    let tmpVideo1440 = outDir.appendingPathComponent(".tmp_video_1440p.mp4")
+    let tmpAudio = outDir.appendingPathComponent(".tmp_mixed_audio_v3.m4a")
+    let tmpVideo1080 = outDir.appendingPathComponent(".tmp_video_1080p_v3.mp4")
+    let tmpVideo1440 = outDir.appendingPathComponent(".tmp_video_1440p_v3.mp4")
 
-    print("=== ClaimLens V2 Dual-Master Studio Video Renderer ===")
+    print("=== ClaimLens V3 Silky-Smooth 30fps Dual-Master Studio Video Renderer ===")
     print(String(format: "  Timeline : %@ (%.2fs, %d scenes, %d cues)", cfg.timelinePath, Double(timeline.total_duration_ms) / 1000.0, timeline.scenes.count, timeline.cues.count))
-    print("  Frames   : \(cfg.framesDir) (\(manifest.totalFrames ?? 0) continuous 2x Retina frames)")
+    print("  Frames   : \(cfg.framesDir) (v\(manifest.version ?? 2), \(manifest.totalFrames ?? 0) continuous live frames)")
     print("  1080p Out: \(cfg.outPath)")
     if let p1440 = cfg.out1440pPath {
         print("  1440p Out: \(p1440)")
@@ -1420,12 +1513,12 @@ do {
     print("\n[1] Mixing voiceover + procedural Sci-Fi ambient bed (vol 0.82)...")
     try mixAudioTrack(timeline: timeline, audioOutURL: tmpAudio)
 
-    print("\n[2] Rendering Primary Web/GitHub Master: 1920x1080@30fps H.264 High Profile (2.1 Mbps)...")
+    print("\n[2] Rendering Primary Web/GitHub Master: 1920x1080@30fps H.264 High Profile (2.15 Mbps)...")
     try renderVideoOnly(
         renderer: renderer,
         width: 1920,
         height: 1080,
-        bitrate: 2_100_000,
+        bitrate: 2_150_000,
         videoOutURL: tmpVideo1080,
         label: "1080p"
     )
@@ -1453,7 +1546,7 @@ do {
     }
 
     try? FileManager.default.removeItem(at: tmpAudio)
-    print("\n[DONE] V2 Dual-Master render completed cleanly.")
+    print("\n[DONE] V3 Silky-Smooth Dual-Master render completed cleanly.")
 } catch {
     fputs("[FAIL] \(error)\n", stderr)
     exit(1)
