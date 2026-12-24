@@ -1,7 +1,7 @@
 {
   "url": "https://statutory-rights-desk.github.io/",
   "check_version": "1.0.0",
-  "checked_at": "2026-12-22T15:28:33.697Z",
+  "checked_at": "2026-12-24T08:45:05.933Z",
   "result": "PASS",
   "retry": false,
   "summary": "Result: PASS. The files and the page meet the Stage 1 criteria. The check skipped the real model request (--scripted-only), so it didn't confirm that a real model accepts the page's requests.",
@@ -486,7 +486,7 @@
       {
         "try": 1,
         "outcome": "finished",
-        "ms": 6885
+        "ms": 5843
       }
     ],
     "real_request": {

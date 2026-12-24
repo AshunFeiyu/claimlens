@@ -1,7 +1,7 @@
 {
   "url": "https://claimlens-web.github.io/",
   "check_version": "1.0.0",
-  "checked_at": "2026-12-22T15:27:58.341Z",
+  "checked_at": "2026-12-24T08:44:49.998Z",
   "result": "PASS",
   "retry": false,
   "summary": "Result: PASS. The files and the page meet the Stage 1 criteria. The check skipped the real model request (--scripted-only), so it didn't confirm that a real model accepts the page's requests.",
@@ -111,7 +111,7 @@
       "findings": [
         {
           "status": "pass",
-          "message": "allowed_peers lists 1 partner origin."
+          "message": "allowed_peers lists 2 partner origins."
         }
       ]
     },
@@ -246,7 +246,7 @@
       "findings": [
         {
           "status": "pass",
-          "message": "Every tool is found: 1 agent call, 0 coded tools, 0 toolbox tools, 1 partner network, 0 named links, 0 MCP servers, 9 site actions by name."
+          "message": "Every tool is found: 1 agent call, 0 coded tools, 0 toolbox tools, 2 partner networks, 0 named links, 0 MCP servers, 9 site actions by name."
         },
         {
           "status": "info",
@@ -265,7 +265,7 @@
       "findings": [
         {
           "status": "pass",
-          "message": "Partners: https://statutory-rights-desk.github.io/statutory_rights."
+          "message": "Partners: https://statutory-rights-desk.github.io/statutory_rights, https://montbaga.github.io/agent-customs/agent_customs."
         }
       ]
     },
@@ -423,7 +423,7 @@
       "findings": [
         {
           "status": "pass",
-          "message": "The page asked before it contacted statutory_rights. The check said no, and the page sent it nothing."
+          "message": "The page asked before it contacted agent_customs_agent_customs. The check said no, and the page sent it nothing."
         }
       ]
     },
@@ -482,7 +482,7 @@
       {
         "try": 1,
         "outcome": "finished",
-        "ms": 12379
+        "ms": 7603
       }
     ],
     "real_request": {
