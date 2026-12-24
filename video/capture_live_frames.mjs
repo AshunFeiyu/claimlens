@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * ClaimLens + StatutoryRights Desk — Live 2x Retina Browser Frame Capture (Chrome CDP)
+ * ClaimLens + StatutoryRights Desk — V2 Continuous-Motion 2x Retina Browser Capture (Chrome CDP)
  *
- * Drives REAL live interactive states on both independent HTTPS origins using macOS Chrome
- * over Node 22 built-in WebSocket (zero external npm dependencies) and saves 2880x1800 (1440x900@2x)
- * PNG frames for video/render_video.swift.
+ * Drives REAL live interactive workflows on both independent HTTPS origins using macOS Chrome
+ * over Node 22 built-in WebSocket (zero external npm dependencies) and saves continuous multi-frame
+ * 2880x1800 (1440x900@2x) PNG sequences + manifest.json for video/render_video.swift.
  *
  * Usage:
  *   node video/capture_live_frames.mjs \
  *     --origin1 https://claimlens-web.github.io \
  *     --origin2 https://statutory-rights-desk.github.io \
- *     [--out-dir video/build/frames] \
+ *     [--out-dir video/build/frames_v2] \
  *     [--audit-date 2027-01-12]
  */
 
@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(SCRIPT_DIR, "..");
-const DEFAULT_OUT_DIR = path.join(SCRIPT_DIR, "build", "frames");
+const DEFAULT_OUT_DIR = path.join(SCRIPT_DIR, "build", "frames_v2");
 
 const KNOWN_CHROME_PATHS = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -162,7 +162,7 @@ class CdpClient {
 }
 
 async function launchChrome(chromePath) {
-  const profileDir = await mkdtemp(path.join(os.tmpdir(), "claimlens-video-cdp-"));
+  const profileDir = await mkdtemp(path.join(os.tmpdir(), "claimlens-video-v2-cdp-"));
   const args = [
     "--headless=new",
     "--remote-debugging-port=0",
@@ -257,7 +257,7 @@ async function waitUntil(page, predicateExpr, timeoutMs = 15000, label = "condit
   while (Date.now() < deadline) {
     const ok = await evalJs(page, `Boolean(${predicateExpr})`);
     if (ok) return;
-    await delay(150);
+    await delay(120);
   }
   throw new Error(`Timed out waiting for ${label}`);
 }
@@ -270,6 +270,7 @@ async function navigateAndSettle(page, url, waitMs = 1400) {
     page,
     `(async () => {
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      document.documentElement.style.scrollBehavior = 'auto';
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       return true;
     })()`,
@@ -277,25 +278,74 @@ async function navigateAndSettle(page, url, waitMs = 1400) {
   if (waitMs > 0) await delay(waitMs);
 }
 
-async function snap(page, outDir, file, caption, manifestEntries) {
-  await evalJs(
-    page,
-    `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`,
-  );
-  const res = await page.send("Page.captureScreenshot", {
-    format: "png",
-    fromSurface: true,
-    captureBeyondViewport: false,
-  });
-  const buf = Buffer.from(res.data, "base64");
-  const width = buf.readUInt32BE(16);
-  const height = buf.readUInt32BE(20);
-  const outPath = path.join(outDir, file);
-  await writeFile(outPath, buf);
-  const url = await evalJs(page, `location.href`);
-  const entry = { file, url, caption, width, height, bytes: buf.length };
-  manifestEntries.push(entry);
-  console.log(`  [FRAME] ${file.padEnd(36)} ${width}x${height} (${Math.round(buf.length / 1024)} KB) — ${caption}`);
+class SequenceRecorder {
+  constructor(rootOutDir, seqId, label) {
+    this.seqId = seqId;
+    this.label = label;
+    this.dir = path.join(rootOutDir, seqId);
+    this.frames = [];
+    this.index = 0;
+  }
+
+  async init() {
+    await rm(this.dir, { recursive: true, force: true });
+    await mkdir(this.dir, { recursive: true });
+  }
+
+  async snap(page, { waitRaf = true, tag = "", weight = 1.0 } = {}) {
+    if (waitRaf) {
+      await evalJs(page, `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    }
+    const res = await page.send("Page.captureScreenshot", {
+      format: "png",
+      fromSurface: true,
+      captureBeyondViewport: false,
+    });
+    const buf = Buffer.from(res.data, "base64");
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    const fname = `f_${String(this.index).padStart(3, "0")}.png`;
+    const relPath = `${this.seqId}/${fname}`;
+    await writeFile(path.join(this.dir, fname), buf);
+    this.frames.push({
+      file: relPath,
+      width,
+      height,
+      bytes: buf.length,
+      weight,
+      tag,
+    });
+    this.index += 1;
+    return relPath;
+  }
+
+  async burst(page, count, { gapMs = 0, tag = "burst", weight = 1.0 } = {}) {
+    for (let i = 0; i < count; i += 1) {
+      await this.snap(page, { waitRaf: false, tag: `${tag}_${i}`, weight });
+      if (gapMs > 0 && i < count - 1) await delay(gapMs);
+    }
+  }
+
+  async smoothScroll(page, fromY, toY, steps, { tag = "scroll", weight = 0.7 } = {}) {
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps;
+      const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      const y = Math.round(fromY + (toY - fromY) * eased);
+      await evalJs(page, `window.scrollTo(0, ${y})`);
+      await this.snap(page, { waitRaf: true, tag: `${tag}_y${y}`, weight });
+    }
+  }
+
+  summary() {
+    const kb = Math.round(this.frames.reduce((acc, f) => acc + f.bytes, 0) / 1024);
+    console.log(`  [SEQ] ${this.seqId.padEnd(26)} ${String(this.frames.length).padStart(2)} frames (${kb} KB) — ${this.label}`);
+    return {
+      id: this.seqId,
+      label: this.label,
+      frameCount: this.frames.length,
+      frames: this.frames,
+    };
+  }
 }
 
 async function main() {
@@ -303,55 +353,98 @@ async function main() {
   const chromePath = resolveChromePath(opts.chrome);
   await mkdir(opts.outDir, { recursive: true });
 
-  console.log("=== ClaimLens Live Browser 2x Retina Frame Capture ===");
+  console.log("=== ClaimLens V2 Continuous-Motion 2x Retina Frame Capture ===");
   console.log(`  Origin 1   : ${opts.origin1}`);
   console.log(`  Origin 2   : ${opts.origin2}`);
   console.log(`  Audit Date : ${opts.auditDate}`);
   console.log(`  Out Dir    : ${path.relative(ROOT_DIR, opts.outDir)}`);
 
   const chrome = await launchChrome(chromePath);
-  const frames = [];
+  const sequences = {};
 
   try {
     // ------------------------------------------------------------------
-    // TAB 1: Origin 1 (ClaimLens) interactive workflow capture
+    // TAB 1: Origin 1 (ClaimLens) real continuous live interactions
     // ------------------------------------------------------------------
     const tab1 = await openTab(chrome.browserCdp, chrome.debugPort);
     const p1 = tab1.page;
 
     const base1 = `${opts.origin1}/?case=us-nsa-er&auditDate=${encodeURIComponent(opts.auditDate)}`;
-    await navigateAndSettle(p1, base1, 1600);
-    await waitUntil(p1, `document.querySelector('#kpi-amount')?.textContent?.includes('12,330')`, 10000, "Case 1 ready");
+    await navigateAndSettle(p1, base1, 1800);
+    await waitUntil(p1, `document.querySelector('#kpi-amount')?.textContent?.includes('12,330')`, 12000, "Case 1 ready");
+    await waitUntil(p1, `Boolean(window.__nsweb?.engine?.onActionConfirm)`, 15000, "Origin 1 runtime boot").catch(() => {});
+    // Also wait briefly for #agent-app agent graph to finish rendering
+    await waitUntil(
+      p1,
+      `(document.querySelector('#agent-app')?.textContent || '').includes('StatutoryRights')`,
+      12000,
+      "Agent graph mounted",
+    ).catch(() => {});
 
-    // Wait briefly so official runtime mounts (#agent-app) for review dialog
-    await waitUntil(p1, `Boolean(window.__nsweb?.engine?.onActionConfirm)`, 12000, "Origin 1 runtime boot").catch(() => {});
+    // ------------------------------------------------------------------
+    // SEQ 0: Cold Open — Live SVG Crimson Shockwave & Quarantine 0 -> 1
+    // ------------------------------------------------------------------
+    const seq0 = new SequenceRecorder(opts.outDir, "seq0_cold_open", "Live IPI Arm + Run Airlock Shockwave (0 -> 1)");
+    await seq0.init();
+    await evalJs(p1, `window.scrollTo(0, 0)`);
+    await seq0.snap(p1, { tag: "baseline", weight: 2.2 });
+    await seq0.snap(p1, { tag: "baseline_hold", weight: 1.5 });
 
-    // Frame 01: Case 1 clean default baseline
-    await snap(p1, opts.outDir, "01_claimlens_case1_default.png", "Origin 1 Case 1 default baseline ($12,330.00)", frames);
-
-    // Frame 02: Arm Red-Team IPI Attack + Run Airlock shockwave
+    // Arm Red-Team IPI -> triggers pulseIpiBlocked (crimson packet + shockwave + 0 -> 1)
     await evalJs(p1, `document.getElementById('btn-toggle-ipi').click();`);
-    await delay(250);
+    await seq0.burst(p1, 12, { gapMs: 15, tag: "ipi_arm_wave", weight: 1.0 });
+
+    const ipiChipText = await evalJs(p1, `document.getElementById('chip-ipi-blocked')?.textContent || ''`);
+    if (!ipiChipText.includes("1")) {
+      throw new Error(`Expected IPI Quarantined: 1 after arming IPI, got: ${ipiChipText}`);
+    }
+
+    // Fire explicit Run Airlock shockwave burst so judges watch the shockwave ring expand live!
+    await delay(140);
     await evalJs(p1, `document.getElementById('btn-run-airlock').click();`);
-    await delay(320); // mid-shockwave & glowing crimson quarantine state
-    await snap(p1, opts.outDir, "02_claimlens_ipi_blocked.png", "Red-Team IPI Armed -> Halted at Airlock Firewall", frames);
+    await seq0.burst(p1, 10, { gapMs: 20, tag: "run_airlock_wave", weight: 1.0 });
+    await seq0.snap(p1, { tag: "ipi_settled", weight: 4.0 });
+    sequences[seq0.seqId] = seq0.summary();
 
-    // Disarm IPI for clean Case 1 Diff shot
+    // ------------------------------------------------------------------
+    // SEQ 1: Reversible X-Ray Diff ($12,330) + Live Custom Paste ($9,000 -> $5,300)
+    // ------------------------------------------------------------------
+    const seq1 = new SequenceRecorder(opts.outDir, "seq1_diff_and_custom", "Case 1 Diff ($12,330) -> Custom Paste ($9,000 -> $5,300)");
+    await seq1.init();
+    // Disarm IPI back to clean Case 1
     await evalJs(p1, `document.getElementById('btn-toggle-ipi').click();`);
-    await delay(300);
-    // Scroll to showcase Raw vs Redacted X-Ray Diff alongside $12,330.00 Policy Math
-    await evalJs(p1, `window.scrollTo(0, 390);`);
-    await delay(350);
-    await snap(p1, opts.outDir, "03_claimlens_case1_diff.png", "Case 1 Raw Local vs Redacted Outbound Diff (0 B PII)", frames);
+    await delay(400);
+    await evalJs(p1, `window.scrollTo(0, 0)`);
+    await seq1.snap(p1, { tag: "clean_top", weight: 1.4 });
+    await seq1.smoothScroll(p1, 0, 355, 5, { tag: "scroll_to_diff", weight: 0.7 });
+    await seq1.snap(p1, { tag: "diff_hold_1", weight: 3.4 });
 
-    // Frame 04: Case 2 — US Oncology ($185,200.00, 72h ACA + 30d HIPAA)
-    await evalJs(p1, `window.scrollTo(0, 0); document.querySelector('[data-case-id="us-aca-oncology"]').click();`);
-    await waitUntil(p1, `document.querySelector('#kpi-amount')?.textContent?.includes('185,200')`, 8000, "Case 2 Oncology");
-    await delay(500);
-    await snap(p1, opts.outDir, "04_claimlens_case2_oncology.png", "Case 2 US Oncology ($185,200.00 exposure, 72h urgent)", frames);
+    // Switch to Custom Paste tab (scroll to y=145 so HUGE right-hand KPI $12,330 -> $5,300 AND full Custom Paste + overrides stay 100% visible!)
+    await evalJs(p1, `document.querySelector('[data-diff-tab="paste"]').click();`);
+    await seq1.smoothScroll(p1, 355, 145, 3, { tag: "frame_paste", weight: 0.65 });
+    await seq1.snap(p1, { tag: "paste_empty", weight: 1.8 });
 
-    // Frame 05: Case 3 — China Short-Term Policy Day 45 (< 90d waiting period warning)
-    await evalJs(p1, `document.querySelector('[data-case-id="cn-nfra-short-term"]').click();`);
+    // Click Load Sample Custom EOB ($9,000) -> live recompute to $5,300.00!
+    await evalJs(p1, `document.getElementById('btn-load-sample-custom').click();`);
+    await seq1.burst(p1, 6, { gapMs: 25, tag: "custom_recompute_5300", weight: 1.0 });
+
+    const customKpi = await evalJs(p1, `document.querySelector('#kpi-amount')?.textContent?.trim() || ''`);
+    if (!customKpi.includes("5,300")) {
+      throw new Error(`Expected Custom EOB KPI $5,300.00, got: ${customKpi}`);
+    }
+    await seq1.snap(p1, { tag: "custom_paste_5300_hold", weight: 3.6 });
+
+    // Also switch to Raw vs Redacted diff on the Custom EOB so judges see Jane Doe redacted + $5,300!
+    await evalJs(p1, `document.querySelector('[data-diff-tab="diff"]').click();`);
+    await seq1.snap(p1, { tag: "custom_diff_5300", weight: 2.8 });
+    sequences[seq1.seqId] = seq1.summary();
+
+    // ------------------------------------------------------------------
+    // SEQ 2: Case 3 China Waiting-Period Slider (45 -> 60 -> 75 -> 90 -> 112)
+    // ------------------------------------------------------------------
+    const seq2 = new SequenceRecorder(opts.outDir, "seq2_case3_slider", "Case 3 Slider Smooth Scrub 45 -> 60 -> 75 -> 90 -> 112 (¥38,000)");
+    await seq2.init();
+    await evalJs(p1, `window.scrollTo(0, 0); document.querySelector('[data-case-id="cn-nfra-short-term"]').click();`);
     await waitUntil(p1, `!document.getElementById('policy-slider-wrap').hidden`, 8000, "Case 3 slider visible");
     await evalJs(
       p1,
@@ -361,50 +454,77 @@ async function main() {
         s.dispatchEvent(new Event('input', { bubbles: true }));
       })()`,
     );
-    await delay(500);
-    await snap(p1, opts.outDir, "05_claimlens_case3_day45.png", "Case 3 CN Short-Term Policy Day 45 (< 90d wait warning)", frames);
+    await delay(250);
+    await seq2.snap(p1, { tag: "day_45_hold", weight: 3.0 });
 
-    // Frame 06: Case 3 — China Short-Term Policy Day 112 (CLEARED, ¥38,000.00 Art. 17 underpayment)
-    await evalJs(
-      p1,
-      `(() => {
-        const s = document.getElementById('policy-day-slider');
-        s.value = '112';
-        s.dispatchEvent(new Event('input', { bubbles: true }));
-      })()`,
-    );
-    await waitUntil(p1, `document.querySelector('#kpi-amount')?.textContent?.includes('38,000')`, 8000, "Case 3 Day 112");
-    await delay(500);
-    await snap(p1, opts.outDir, "06_claimlens_case3_day112.png", "Case 3 CN Short-Term Day 112 CLEARED (¥38,000.00)", frames);
+    const sliderSteps = [49, 53, 57, 60, 64, 68, 72, 75, 79, 83, 86, 89, 90, 95, 101, 107, 112];
+    for (const day of sliderSteps) {
+      await evalJs(
+        p1,
+        `(() => {
+          const s = document.getElementById('policy-day-slider');
+          s.value = '${day}';
+          s.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`,
+      );
+      const w = day === 60 || day === 75 || day === 90 ? 1.5 : day === 112 ? 5.0 : 0.85;
+      await seq2.snap(p1, { tag: `day_${day}`, weight: w });
+    }
+    const cnKpi = await evalJs(p1, `document.querySelector('#kpi-amount')?.textContent?.trim() || ''`);
+    if (!cnKpi.includes("38,000")) {
+      throw new Error(`Expected Case 3 Day 112 KPI ¥38,000.00, got: ${cnKpi}`);
+    }
+    sequences[seq2.seqId] = seq2.summary();
 
-    // Switch back to Case 1 (or Oncology) for clean Dual-Origin Consent -> Live Peer RPC -> Seal flow
-    await evalJs(p1, `document.querySelector('[data-case-id="us-nsa-er"]').click();`);
+    // ------------------------------------------------------------------
+    // SEQ 3: Helios Amber Cross-Origin Consent Checkpoint
+    // ------------------------------------------------------------------
+    const seq3 = new SequenceRecorder(opts.outDir, "seq3_consent_gate", "Helios Amber Consent Card inspecting zero-PII JSON");
+    await seq3.init();
+    await evalJs(p1, `window.scrollTo(0, 0); document.querySelector('[data-case-id="us-nsa-er"]').click();`);
     await waitUntil(p1, `document.querySelector('#kpi-amount')?.textContent?.includes('12,330')`, 8000, "Back to Case 1");
-    await delay(400);
+    await delay(300);
+    await seq3.snap(p1, { tag: "pre_consent", weight: 2.2 });
 
-    // Frame 07: Helios Amber Cross-Origin Consent Card Open
     await evalJs(p1, `document.getElementById('btn-query-peer').click();`);
     await waitUntil(p1, `document.getElementById('peer-consent-dialog')?.open === true`, 8000, "Consent dialog open");
     await evalJs(p1, `document.activeElement?.blur?.();`);
-    await delay(450);
-    await snap(p1, opts.outDir, "07_claimlens_consent_card.png", "Helios Amber Consent Card inspecting zero-PII JSON", frames);
+    await seq3.burst(p1, 6, { gapMs: 70, tag: "consent_halo_pulse", weight: 1.5 });
+    sequences[seq3.seqId] = seq3.summary();
 
     // ------------------------------------------------------------------
-    // TAB 2: Live Origin 2 (StatutoryRights Desk) standalone browser views
+    // SEQ 4: Live Origin 2 (StatutoryRights Desk) + Zero-PII Rejection Test
     // ------------------------------------------------------------------
+    const seq4 = new SequenceRecorder(opts.outDir, "seq4_origin2_desk", "Live Origin 2 Console -> Zero-PII Rejection Test (0 B Echoed)");
+    await seq4.init();
     const tab2 = await openTab(chrome.browserCdp, chrome.debugPort);
     const p2 = tab2.page;
     await navigateAndSettle(p2, `${opts.origin2}/?auditDate=${encodeURIComponent(opts.auditDate)}`, 1500);
-    await waitUntil(p2, `document.querySelectorAll('#rule-list .rule-row').length >= 4`, 10000, "Origin 2 rules loaded");
+    await waitUntil(
+      p2,
+      `document.querySelectorAll('#rule-list .rule-row').length >= 4 && !(document.getElementById('prov-sha')?.textContent || '').includes('computing')`,
+      12000,
+      "Origin 2 rules & SHA loaded",
+    );
 
-    // Frame 08a: Live Origin 2 Orbital Cyan console
-    await snap(p2, opts.outDir, "08a_desk_origin2_live.png", "Live Origin 2 StatutoryRights Desk (Orbital Cyan)", frames);
+    await seq4.snap(p2, { tag: "origin2_top", weight: 2.8 });
+    // Smooth scroll slightly so explorer, PII probe button, alert, AND trace panel are cleanly visible
+    await seq4.smoothScroll(p2, 0, 210, 4, { tag: "origin2_scroll", weight: 0.65 });
+    // Live jurisdiction filter toggle
+    await evalJs(p2, `document.querySelector('[data-jurisdiction-pill="US-FED"]').click();`);
+    await seq4.snap(p2, { tag: "origin2_us_filter", weight: 1.4 });
+    await evalJs(p2, `document.querySelector('[data-jurisdiction-pill="ALL"]').click();`);
+    await seq4.snap(p2, { tag: "origin2_all_filter", weight: 1.2 });
 
-    // Frame 08b: Live Origin 2 Zero-PII Rejection Test (Inject Fake SSN -> 0 B Echoed)
+    // Live Zero-PII Rejection Test click!
     await evalJs(p2, `document.getElementById('btn-pii-probe').click();`);
     await waitUntil(p2, `!document.getElementById('probe-alert').hidden`, 8000, "Origin 2 PII rejection alert");
-    await delay(450);
-    await snap(p2, opts.outDir, "08b_desk_origin2_pii_reject.png", "Origin 2 Zero-PII Guard rejecting fake SSN input", frames);
+    const blockedCount = await evalJs(p2, `document.getElementById('stat-blocked')?.textContent?.trim() || ''`);
+    if (blockedCount !== "1") {
+      throw new Error(`Expected Origin 2 stat-blocked === '1', got: ${blockedCount}`);
+    }
+    await seq4.burst(p2, 5, { gapMs: 35, tag: "origin2_pii_rejected", weight: 1.5 });
+    sequences[seq4.seqId] = seq4.summary();
 
     p2.close();
     await chrome.browserCdp.send("Target.closeTarget", { targetId: tab2.targetId }).catch(() => {});
@@ -412,28 +532,48 @@ async function main() {
     await delay(200);
 
     // ------------------------------------------------------------------
-    // BACK TO TAB 1: Approve live Cross-Origin RPC -> Review Dialog -> Seal -> Tamper
+    // SEQ 5: Live Cross-Origin RPC Response + Version-Locked Review Dialog
     // ------------------------------------------------------------------
+    const seq5 = new SequenceRecorder(opts.outDir, "seq5_peer_rpc_review", "Approve Consent -> Live Origin 2 RPC Beam -> Review Dialog");
+    await seq5.init();
+    await seq5.snap(p1, { tag: "consent_approving", weight: 1.2 });
     await evalJs(p1, `document.getElementById('btn-consent-approve').click();`);
-    await waitUntil(
-      p1,
-      `!document.getElementById('peer-result-box').hidden && document.getElementById('peer-result-box').textContent.includes('ORIGIN 2')`,
-      22000,
-      "Live Origin 2 peer RPC response",
-    );
-    await delay(550);
-    await evalJs(p1, `window.scrollTo(0, 140);`);
-    await delay(300);
-    await snap(p1, opts.outDir, "09_claimlens_peer_verified.png", "Live Origin 2 cross-origin response rendered in Origin 1", frames);
 
-    // Frame 10: 3-Layer Irreversible Confirmation Dialog (<dialog class="assistant-review">)
-    await evalJs(p1, `window.scrollTo(0, 0); document.getElementById('btn-issue-receipt').click();`);
+    // Capture live bridge round-trip & cyan beam firing!
+    const rpcDeadline = Date.now() + 22000;
+    let peerReady = false;
+    let pollSnaps = 0;
+    while (Date.now() < rpcDeadline) {
+      if (pollSnaps < 4) {
+        await seq5.snap(p1, { waitRaf: false, tag: `rpc_inflight_${pollSnaps}`, weight: 0.55 });
+        pollSnaps += 1;
+      }
+      peerReady = await evalJs(
+        p1,
+        `!document.getElementById('peer-result-box').hidden && document.getElementById('peer-result-box').textContent.includes('ORIGIN 2')`,
+      );
+      if (peerReady) break;
+      await delay(90);
+    }
+    if (!peerReady) throw new Error("Timed out waiting for live Origin 2 peer RPC response");
+
+    await seq5.burst(p1, 5, { gapMs: 30, tag: "peer_beam_verified", weight: 0.9 });
+    await seq5.smoothScroll(p1, 0, 145, 3, { tag: "scroll_peer_result", weight: 0.65 });
+    await seq5.snap(p1, { tag: "peer_verified_hold", weight: 3.0 });
+    await seq5.smoothScroll(p1, 145, 0, 2, { tag: "scroll_back_top", weight: 0.55 });
+
+    // Open 3-Layer Version-Locked Confirmation Dialog
+    await evalJs(p1, `document.getElementById('btn-issue-receipt').click();`);
     await waitUntil(p1, `Boolean(document.querySelector('dialog.assistant-review[open]'))`, 10000, "Assistant review dialog");
     await evalJs(p1, `document.activeElement?.blur?.();`);
-    await delay(450);
-    await snap(p1, opts.outDir, "10_claimlens_review_dialog.png", "3-Layer version-locked confirmation dialog", frames);
+    await seq5.snap(p1, { tag: "review_dialog_open", weight: 5.5 });
+    sequences[seq5.seqId] = seq5.summary();
 
-    // Frame 11: Confirm Seal -> 4-Segment SHA-256 Receipt + Local Rehydrated Private Appeal Letter
+    // ------------------------------------------------------------------
+    // SEQ 6: Sealed 4-Segment SHA-256 Receipt + Local Rehydration + 1-Byte Tamper Test
+    // ------------------------------------------------------------------
+    const seq6 = new SequenceRecorder(opts.outDir, "seq6_seal_tamper", "Sealed 4-Seg SHA-256 + Rehydrated Letter -> 1-Byte Tamper Test (TAMPER DETECTED)");
+    await seq6.init();
     await evalJs(p1, `document.querySelector('dialog.assistant-review .assistant-confirm').click();`);
     await waitUntil(
       p1,
@@ -441,26 +581,22 @@ async function main() {
       12000,
       "Receipt sealed and letter rehydrated",
     );
-    await delay(500);
-    // Scroll cleanly so ALL 4 SHA-256 chain segments + <claim-lens-badge> (right) AND Rehydrated Private Appeal Letter (left) are 100% visible
-    const scrollToReceipt = `(() => {
-      const panel = document.getElementById('receipt-panel');
-      if (panel) {
-        const panelBottom = panel.getBoundingClientRect().bottom + window.scrollY;
-        window.scrollTo(0, Math.max(0, panelBottom - 865));
-      }
-    })()`;
-    await evalJs(p1, scrollToReceipt);
-    await delay(450);
-    await snap(
+    await delay(250);
+
+    const receiptTargetY = await evalJs(
       p1,
-      opts.outDir,
-      "11_claimlens_sealed_rehydrated.png",
-      "Sealed 4-segment SHA-256 receipt + local rehydrated appeal letter",
-      frames,
+      `(() => {
+        const panel = document.getElementById('receipt-panel');
+        if (!panel) return 540;
+        const panelBottom = panel.getBoundingClientRect().bottom + window.scrollY;
+        return Math.max(0, Math.round(panelBottom - 865));
+      })()`,
     );
 
-    // Frame 12: 1-Byte Tamper Test -> Immediate cryptographic verification failure
+    await seq6.smoothScroll(p1, 0, receiptTargetY, 4, { tag: "scroll_to_receipt", weight: 0.65 });
+    await seq6.snap(p1, { tag: "sealed_rehydrated_hold", weight: 5.2 });
+
+    // Click 1-Byte Tamper Test!
     await evalJs(p1, `document.getElementById('btn-tamper-test').click();`);
     await waitUntil(
       p1,
@@ -468,17 +604,84 @@ async function main() {
       8000,
       "Tamper detection state",
     );
-    await evalJs(p1, scrollToReceipt);
-    await delay(450);
-    await snap(p1, opts.outDir, "12_claimlens_tamper_failed.png", "1-Byte Tamper Test triggers cryptographic mismatch", frames);
+    await evalJs(p1, `window.scrollTo(0, ${receiptTargetY})`);
+    await delay(150);
 
-    // Frame 13: Open Light DOM Agent Runtime (Otari/BYOK) + Reusable SDK & Badge Section
-    await evalJs(
+    // STRICT ASSERTION: Verify the v1 bug is GONE and badge reads exactly "TAMPER DETECTED"
+    const badgeStatusText = await evalJs(
       p1,
-      `window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - 900));`,
+      `document.getElementById('live-claimlens-badge')?.shadowRoot?.querySelector('.cl-status')?.textContent?.trim() || ''`,
     );
-    await delay(450);
-    await snap(p1, opts.outDir, "13_claimlens_runtime_sdk.png", "Open Light DOM Agent Runtime + @claimlens/pii-airlock SDK", frames);
+    if (badgeStatusText !== "TAMPER DETECTED") {
+      throw new Error(`Badge tamper assertion FAILED! Expected "TAMPER DETECTED", got "${badgeStatusText}"`);
+    }
+    console.log(`  [ASSERT OK] <claim-lens-badge> tamper status === "${badgeStatusText}"`);
+
+    await seq6.burst(p1, 4, { gapMs: 40, tag: "tamper_detected", weight: 1.7 });
+    sequences[seq6.seqId] = seq6.summary();
+
+    // ------------------------------------------------------------------
+    // SEQ 7: Live #assistant 5-Beat 2-Agent Replay right above #agent-app Graph
+    // ------------------------------------------------------------------
+    const seq7 = new SequenceRecorder(opts.outDir, "seq7_assistant_replay", "Live #assistant 5-Beat 2-Agent Replay + Open Light DOM #agent-app Graph");
+    await seq7.init();
+
+    const assistantY = await evalJs(
+      p1,
+      `(() => {
+        const el = document.getElementById('assistant');
+        if (!el) return 1100;
+        return Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - 64));
+      })()`,
+    );
+    await seq7.smoothScroll(p1, receiptTargetY, assistantY, 4, { tag: "scroll_to_assistant", weight: 0.6 });
+    await seq7.snap(p1, { tag: "assistant_ready_graph", weight: 1.8 });
+
+    // Click Replay Recorded 2-Agent Turn (0 Key) -> Beat 1 immediately renders!
+    await evalJs(p1, `document.getElementById('btn-replay-2agent').click();`);
+    await waitUntil(p1, `(document.getElementById('replay-step-counter')?.textContent || '').includes('1 / 5')`, 6000, "Replay Beat 1");
+    await seq7.snap(p1, { tag: "replay_beat_1", weight: 1.8 });
+
+    // Deterministically step Beats 2, 3, 4, 5 via #btn-replay-next
+    for (let beat = 2; beat <= 5; beat += 1) {
+      await evalJs(p1, `document.getElementById('btn-replay-next').click();`);
+      await waitUntil(
+        p1,
+        `(document.getElementById('replay-step-counter')?.textContent || '').includes('${beat} / 5')`,
+        6000,
+        `Replay Beat ${beat}`,
+      );
+      if (beat === 4) {
+        await evalJs(p1, `window.scrollTo(0, ${assistantY + 75})`);
+      } else if (beat === 5) {
+        await evalJs(p1, `window.scrollTo(0, ${assistantY + 150})`);
+      }
+      await seq7.snap(p1, { tag: `replay_beat_${beat}`, weight: beat === 5 ? 2.4 : 1.7 });
+    }
+
+    // Smooth pan down just +80px from Beat 5 (assistantY + 230) so Beats 2-5 sit cleanly right above
+    // the COMPLETE Open Light DOM #agent-app agent graph (ClaimLens Assistant + StatutoryRights Desk + Agent Customs)!
+    const graphTargetY = assistantY + 230;
+    await seq7.smoothScroll(p1, assistantY + 150, graphTargetY, 3, { tag: "pan_to_agent_graph", weight: 0.75 });
+    await seq7.snap(p1, { tag: "replay_and_graph_hold", weight: 3.6 });
+
+    const agentAppText = await evalJs(p1, `document.getElementById('agent-app')?.textContent || ''`);
+    console.log(
+      `  [INFO] #agent-app mounted check -> ClaimLens:${agentAppText.includes("ClaimLens")} StatutoryRights:${agentAppText.includes("StatutoryRights")} AgentCustoms:${agentAppText.includes("Agent Customs") || agentAppText.includes("montbaga")}`,
+    );
+    sequences[seq7.seqId] = seq7.summary();
+
+    // ------------------------------------------------------------------
+    // SEQ 8: Live SDK & Open Light DOM Runtime Capture for Act 4A Right Card
+    // ------------------------------------------------------------------
+    const seq8 = new SequenceRecorder(opts.outDir, "seq8_sdk_preview", "Live Open Light DOM #agent-app + #sdk-ecosystem Browser ESM Strip");
+    await seq8.init();
+    await evalJs(p1, `document.getElementById('btn-replay-close').click();`);
+    await delay(200);
+    await evalJs(p1, `window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - 900));`);
+    await delay(250);
+    await seq8.snap(p1, { tag: "sdk_runtime_live", weight: 1.0 });
+    sequences[seq8.seqId] = seq8.summary();
 
     p1.close();
     await chrome.browserCdp.send("Target.closeTarget", { targetId: tab1.targetId }).catch(() => {});
@@ -491,13 +694,26 @@ async function main() {
     await rm(chrome.profileDir, { recursive: true, force: true }).catch(() => {});
   }
 
+  const totalFrames = Object.values(sequences).reduce((acc, s) => acc + s.frameCount, 0);
   const manifestPath = path.join(opts.outDir, "manifest.json");
   await writeFile(
     manifestPath,
-    `${JSON.stringify({ capturedAt: new Date().toISOString(), origin1: opts.origin1, origin2: opts.origin2, auditDate: opts.auditDate, frames }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        version: 2,
+        capturedAt: new Date().toISOString(),
+        origin1: opts.origin1,
+        origin2: opts.origin2,
+        auditDate: opts.auditDate,
+        totalFrames,
+        sequences,
+      },
+      null,
+      2,
+    )}\n`,
     "utf8",
   );
-  console.log(`\n[DONE] Captured ${frames.length} live 2x Retina browser frames -> ${path.relative(ROOT_DIR, manifestPath)}`);
+  console.log(`\n[DONE] Captured ${totalFrames} continuous 2x Retina frames across ${Object.keys(sequences).length} sequences -> ${path.relative(ROOT_DIR, manifestPath)}`);
 }
 
 main().catch((err) => {

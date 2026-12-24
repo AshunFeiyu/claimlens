@@ -18,6 +18,7 @@ const ASSETS_DIR = path.join(SCRIPT_DIR, "assets");
 const LOGO_SVG_PATH = path.join(ASSETS_DIR, "logo.svg");
 const BRAND_PNG_PATH = path.join(ASSETS_DIR, "brand-512.png");
 const COVER_PNG_PATH = path.join(ASSETS_DIR, "cover-16x9.png");
+const COVER_1440P_PNG_PATH = path.join(ASSETS_DIR, "cover-16x9-1440p.png");
 
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
@@ -64,8 +65,10 @@ function buildLogoHtml(logoSvg) {
 </html>`;
 }
 
-function buildCoverHtml(logoSvg) {
-  // Rendered at 960x540 CSS px with DPR=2 => crisp 1920x1080 2x Retina PNG.
+function buildCoverHtml(logoSvg, scale = 1) {
+  const outW = Math.round(960 * scale);
+  const outH = Math.round(540 * scale);
+  // Rendered at outW x outH CSS px with DPR=2 => crisp 1920x1080 (scale=1) or 2560x1440 (scale=4/3) PNG.
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -73,8 +76,8 @@ function buildCoverHtml(logoSvg) {
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
-    width: 960px;
-    height: 540px;
+    width: ${outW}px;
+    height: ${outH}px;
     overflow: hidden;
     background: #05070B;
     color: #F4F8FC;
@@ -86,6 +89,8 @@ function buildCoverHtml(logoSvg) {
     position: relative;
     width: 960px;
     height: 540px;
+    transform: scale(${scale});
+    transform-origin: top left;
     padding: 40px 44px 34px 44px;
     display: grid;
     grid-template-columns: 392px 1fr;
@@ -320,12 +325,12 @@ function buildCoverHtml(logoSvg) {
           <span class="kpi-lbl">Raw PII Outbound</span>
         </div>
         <div class="kpi-cell">
-          <span class="kpi-val cyan">2 Origins</span>
-          <span class="kpi-lbl">RFC 6454 Peer RPC</span>
+          <span class="kpi-val cyan">PR #336</span>
+          <span class="kpi-lbl">Directory Merged</span>
         </div>
         <div class="kpi-cell">
-          <span class="kpi-val">60 / 60</span>
-          <span class="kpi-lbl">Tests · 28-Check PASS</span>
+          <span class="kpi-val">74 / 74</span>
+          <span class="kpi-lbl">Tests · 0 WARN CI</span>
         </div>
       </div>
 
@@ -469,7 +474,7 @@ function main() {
     console.log(`[OK] brand-512.png  : ${brand.width}x${brand.height} (${Math.round(brand.bytes / 1024)} KB)`);
 
     const cover = renderHtmlToPng({
-      html: buildCoverHtml(logoSvg),
+      html: buildCoverHtml(logoSvg, 1),
       widthCss: 960,
       heightCss: 540,
       dpr: 2,
@@ -477,7 +482,18 @@ function main() {
       tmpDir,
       name: "cover",
     });
-    console.log(`[OK] cover-16x9.png : ${cover.width}x${cover.height} (${Math.round(cover.bytes / 1024)} KB)`);
+    console.log(`[OK] cover-16x9.png       : ${cover.width}x${cover.height} (${Math.round(cover.bytes / 1024)} KB)`);
+
+    const cover1440 = renderHtmlToPng({
+      html: buildCoverHtml(logoSvg, 4 / 3),
+      widthCss: 1280,
+      heightCss: 720,
+      dpr: 2,
+      outPath: COVER_1440P_PNG_PATH,
+      tmpDir,
+      name: "cover1440",
+    });
+    console.log(`[OK] cover-16x9-1440p.png : ${cover1440.width}x${cover1440.height} (${Math.round(cover1440.bytes / 1024)} KB)`);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
